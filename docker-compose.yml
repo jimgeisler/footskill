@@ -1,0 +1,9 @@
+services:
+  footskill:
+    build: .
+    container_name: footskill
+    restart: unless-stopped
+    ports:
+      - "8092:8000"
+    volumes:
+      - ./team-rankings-db:/app/team-rankings-db

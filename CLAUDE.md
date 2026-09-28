@@ -50,6 +50,14 @@ Endpoints:
 - `POST /games` - Create new game
 - `POST /updategame` - Update existing game
 
+### Footskill Almanac dashboard (deep-thought)
+A stats dashboard (attendance, form, most improved, streaks, upsets, the ghost goalie) served by `dashboard/app.py` (Flask + gunicorn in Docker). Stats are computed by `dashboard/stats.py` and recomputed whenever the files in `team-rankings-db/` change.
+
+- Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server, data mounted from `~/footskill/team-rankings-db`)
+- `dashboard/deploy.sh` - copy code and data to deep-thought and rebuild the container
+- `dashboard/deploy.sh --data` - copy only the game data; the dashboard picks it up on the next page load
+- For now the laptop's `team-rankings-db/` is the source of truth: deploying overwrites the server's copy
+
 ## Architecture
 
 ### Data Flow
