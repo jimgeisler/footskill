@@ -45,6 +45,9 @@ def updateGame(game):
 	db.table('games').update(game, Query().date == game['date'])
 	return game
 
+def deleteGame(date):
+	db.table('games').remove(Query().date == date)
+
 def __newGame(date, blue_team, red_team, result):
 	return {'date': date, 'blue_team': blue_team, 'red_team': red_team, 'result': result}	
 

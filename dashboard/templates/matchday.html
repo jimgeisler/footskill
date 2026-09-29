@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Footskill">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2f5f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1511" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<title>Footskill Match Day</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Public+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+[hidden] { display: none !important; }
+/* Layout: one column of numbered steps (roster, teams, result), sized for a phone at the pitch. Kit colors mark the two sides. */
+:root {
+  --bg: #f2f5f0; --surface: #ffffff; --ink: #122019; --ink-2: #4a5850; --ink-3: #75827a; --line: #dbe2da; --line-soft: #e9eee7;
+  --accent: #17613d; --accent-ink: #ffffff; --blue: #2a78d6; --red: #e34948; --draw: #a3aca5;
+  --warn-bg: #fff4dc; --warn-ink: #7a5200; --err: #b3261e;
+  --sheet-blue: #a5d0f8; --sheet-red: #f2a895; --money: #2d5a1b;
+  --font-display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --font-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1511; --surface: #16201a; --ink: #e7eee8; --ink-2: #a8b5ad; --ink-3: #78867d; --line: #28352d; --line-soft: #1e2a23;
+  --accent: #5cc48c; --accent-ink: #0b1a12; --blue: #3987e5; --red: #e66767; --draw: #6f7a73;
+  --warn-bg: #3a2e12; --warn-ink: #f3cf7a; --err: #ff8a80;
+  --sheet-blue: #1f3f60; --sheet-red: #5a2a24; --money: #8fd16a; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1511; --surface: #16201a; --ink: #e7eee8; --ink-2: #a8b5ad; --ink-3: #78867d; --line: #28352d; --line-soft: #1e2a23;
+  --accent: #5cc48c; --accent-ink: #0b1a12; --blue: #3987e5; --red: #e66767; --draw: #6f7a73;
+  --warn-bg: #3a2e12; --warn-ink: #f3cf7a; --err: #ff8a80;
+  --sheet-blue: #1f3f60; --sheet-red: #5a2a24; --money: #8fd16a; color-scheme: dark; }
+
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-body); }
+.wrap { max-width: 720px; margin: 0 auto; padding-inline: 16px; padding-block: calc(20px + env(safe-area-inset-top, 0px)) calc(56px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; }
+h1, h2 { font-family: var(--font-display); text-transform: uppercase; letter-spacing: .01em; line-height: .95; margin: 0; text-wrap: balance; font-weight: 800; }
+h1 { font-size: clamp(42px, 10vw, 64px); }
+h2 { font-size: 28px; display: flex; align-items: baseline; gap: 10px; }
+h2 .step { font: 500 13px var(--font-mono); color: var(--accent); }
+p { margin: 0; }
+.eyebrow { font: 500 12px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.muted { color: var(--ink-3); }
+.small { font-size: 13px; }
+.num { font-variant-numeric: tabular-nums; }
+
+header { display: grid; gap: 10px; }
+.topnav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.topnav a { color: var(--accent); font-weight: 600; text-decoration: none; font-size: 14px; }
+
+section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+button, .btn { font: 600 15px/1 var(--font-body); border-radius: 10px; padding: 12px 16px; min-height: 44px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.small { min-height: 36px; padding: 8px 12px; font-size: 14px; }
+input[type=text] { font: 16px var(--font-body); padding: 10px 12px; min-height: 44px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); min-width: 0; flex: 1 1 160px; }
+
+.status { font-size: 14px; color: var(--ink-2); }
+.status.err { color: var(--err); }
+.count { font: 800 34px/1 var(--font-display); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); font: 500 15px var(--font-body); color: var(--ink); cursor: pointer; }
+.chip .x { font: 500 13px var(--font-mono); color: var(--ink-3); }
+.chip.out { background: transparent; color: var(--ink-3); text-decoration: line-through; border-style: dashed; }
+.chip .tag { font: 500 10.5px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); text-decoration: none; }
+
+.notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; font-size: 14px; }
+.notice b { font-weight: 600; }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 13px; font-weight: 500; }
+
+.options { display: grid; gap: 12px; }
+.opt { background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+.opt.chosen { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.opt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.opt-head .t { font: 800 22px/1 var(--font-display); text-transform: uppercase; }
+.fair { font: 500 13px var(--font-mono); color: var(--ink-2); }
+.odds { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.odds .b { background: var(--blue); } .odds .r { background: var(--red); }
+.sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.side h3 { margin: 0 0 6px; font: 600 13px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; display: flex; justify-content: space-between; gap: 6px; }
+.side.blue h3 { color: var(--blue); } .side.red h3 { color: var(--red); }
+.side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.side li { font-size: 15px; overflow-wrap: anywhere; }
+.side li.ghost { color: var(--accent); font-style: italic; }
+.side li .tag { font: 500 10px var(--font-mono); color: var(--accent); text-transform: uppercase; margin-left: 4px; }
+
+.save { display: grid; gap: 10px; background: var(--surface); border: 1.5px solid var(--accent); border-radius: 12px; padding: 14px; }
+
+.games { display: grid; gap: 10px; }
+.game { background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+.game-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.game-head b { font-weight: 600; }
+.pill { font: 500 12px/1 var(--font-mono); padding: 6px 9px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px currentColor; white-space: nowrap; }
+.pill.Blue { color: var(--blue); } .pill.Red { color: var(--red); } .pill.Balanced, .pill.other { color: var(--ink-3); } .pill.Pending { color: var(--accent); }
+.lineup { font-size: 13.5px; color: var(--ink-2); display: grid; gap: 2px; }
+.lineup .k { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.k.Blue { background: var(--blue); } .k.Red { background: var(--red); }
+.results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.results .rb-Blue { border-color: var(--blue); color: var(--blue); } .results .rb-Red { border-color: var(--red); color: var(--red); }
+.sheet { width: 100%; max-width: 420px; justify-self: center; border-collapse: collapse; background: var(--surface); color: var(--ink); font-size: 16px; }
+.sheet caption { font-size: 20px; padding: 4px 0 10px; font-variant-numeric: tabular-nums; }
+.sheet th, .sheet td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
+.sheet thead th { font-weight: 600; border-bottom: 2px solid var(--ink-3); }
+.sheet td.team-Blue { background: var(--sheet-blue); } .sheet td.team-Red { background: var(--sheet-red); }
+.sheet tfoot th { font-weight: 600; border-top: 2px solid var(--ink-3); }
+.sheet tfoot td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sheet .per { color: var(--money); }
+.sheet input.price { width: 100%; text-align: right; font: 600 16px var(--font-body); background: transparent; border: 0; border-bottom: 1.5px dashed var(--ink-3); color: var(--ink); padding: 2px 0; min-height: 0; border-radius: 0; }
+.linkbtn { background: none; border: 0; padding: 4px 0; min-height: 0; color: var(--ink-3); font-weight: 500; font-size: 13px; text-decoration: underline; }
+textarea.copy { position: fixed; left: -9999px; top: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="topnav"><div class="eyebrow" id="today"></div><a href="/">Almanac →</a></div>
+    <h1>Match Day</h1>
+  </header>
+
+  <section id="roster">
+    <h2><span class="step">1</span>Who's playing</h2>
+    <div class="row">
+      <button id="slack-btn" class="small">Reload from Slack</button>
+      <span class="status" id="slack-status">Loading this week's sign-ups…</span>
+    </div>
+    <div id="unmapped"></div>
+    <div id="guests"></div>
+    <div class="row" style="justify-content:space-between">
+      <div><span class="count num" id="count">0</span> <span class="muted" id="count-l">playing</span></div>
+      <span class="small muted">Tap a name to mark them out.</span>
+    </div>
+    <div class="chips" id="chips"></div>
+    <form class="row" id="add-form" autocomplete="off">
+      <input type="text" id="add-name" list="known" placeholder="Add a player or guest">
+      <button type="submit" class="small">Add</button>
+    </form>
+    <datalist id="known"></datalist>
+  </section>
+
+  <section id="teams">
+    <h2><span class="step">2</span>Pick teams</h2>
+    <div class="row"><button class="primary" id="pick-btn">Pick teams</button><span class="status" id="pick-status"></span></div>
+    <div id="new-note"></div>
+    <div class="options" id="options"></div>
+  </section>
+
+  <section id="results">
+    <h2><span class="step">3</span>Results</h2>
+    <p class="small muted">Saved games wait here as Pending until you enter the result. Ratings and the Almanac only count finished games.</p>
+    <div class="games" id="games"></div>
+  </section>
+</div>
+<textarea class="copy" id="copy-area" aria-hidden="true" tabindex="-1"></textarea>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = x => Math.round(x * 100) + '%';
+const RESULT_LABEL = { Blue: 'Blue won', Red: 'Red won', Balanced: 'Draw', 'Not Tracked': 'Not tracked', Pending: 'Pending', '': 'No result' };
+const STORE = 'footskill-matchday';
+
+let known = new Map();      // name -> games played
+let roster = [];            // [{name, out, source}]
+let options = [];
+let chosen = null;
+const nextDate = (() => { const d = new Date(); d.setDate(d.getDate() + (8 - d.getDay()) % 7); return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`; })();
+
+$('today').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `The server returned ${res.status}.`);
+  return data;
+}
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ day: new Date().toDateString(), roster })); } catch (e) {}
+}
+function restore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (s && s.day === new Date().toDateString() && Array.isArray(s.roster)) { roster = s.roster; return true; }
+  } catch (e) {}
+  return false;
+}
+
+// ------------------------------------------------ roster
+function addName(name, source = 'added') {
+  name = name.trim();
+  if (!name) return;
+  const existing = roster.find(p => p.name.toLowerCase() === name.toLowerCase());
+  if (existing) existing.out = false;
+  else roster.push({ name, out: false, source });
+  clearTeams(); renderRoster(); save();
+}
+
+function renderRoster() {
+  const inCount = roster.filter(p => !p.out).length;
+  $('count').textContent = inCount;
+  $('count-l').textContent = inCount % 2 ? 'playing · odd number, so the goalie joins the short side' : 'playing';
+  $('chips').innerHTML = roster.map((p, i) => {
+    const isNew = !known.has(p.name);
+    return `<button type="button" class="chip${p.out ? ' out' : ''}" data-i="${i}" aria-pressed="${!p.out}">${esc(p.name)}${isNew ? '<span class="tag">new</span>' : ''}${p.source !== 'slack' && !p.out ? '<span class="x">✕</span>' : ''}</button>`;
+  }).join('') || '<span class="muted small">No one yet. Load from Slack or add players below.</span>';
+  $('chips').querySelectorAll('.chip').forEach(el => el.addEventListener('click', () => {
+    const p = roster[+el.dataset.i];
+    // Players added by hand are removed outright; Slack sign-ups are marked out so it's clear who bailed.
+    if (p.source !== 'slack' && !p.out) roster.splice(+el.dataset.i, 1); else p.out = !p.out;
+    clearTeams(); renderRoster(); save();
+  }));
+  $('pick-btn').disabled = inCount < 4;
+}
+
+$('add-form').addEventListener('submit', e => { e.preventDefault(); addName($('add-name').value); $('add-name').value = ''; });
+
+async function loadSlack() {
+  $('slack-status').className = 'status'; $('slack-status').textContent = "Loading this week's sign-ups…";
+  $('slack-btn').disabled = true;
+  try {
+    const s = await api('/api/slack/attendees');
+    const kept = roster.filter(p => p.source !== 'slack');
+    const wasOut = new Set(roster.filter(p => p.out).map(p => p.name));
+    roster = s.attendees.map(name => ({ name, out: wasOut.has(name), source: 'slack' }))
+      .concat(kept.filter(p => !s.attendees.includes(p.name)));
+    $('slack-status').textContent = `${s.attendees.length} 👍 on the Slack post from ${new Date(s.postedTs * 1000).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}.`;
+    renderUnmapped(s.unmapped); renderGuests(s.guests);
+    clearTeams(); renderRoster(); save();
+  } catch (e) {
+    $('slack-status').className = 'status err'; $('slack-status').textContent = e.message;
+  } finally { $('slack-btn').disabled = false; }
+}
+$('slack-btn').addEventListener('click', loadSlack);
+
+function renderUnmapped(list) {
+  if (!list.length) { $('unmapped').innerHTML = ''; return; }
+  $('unmapped').innerHTML = `<div class="notice"><div><b>Not matched to a player:</b> ${list.map(u => esc(u.name)).join(', ')}. Add them below by their Footskill name. To fix it for good, add their Slack ID to the player map.</div></div>`;
+}
+
+function renderGuests(list) {
+  const slots = list.flatMap(g => Array.from({ length: g.count }, (_, i) => ({ host: g.host, label: g.count > 1 ? `Guest ${i + 1} of ${g.count} with ${g.host}` : `Guest with ${g.host}` })));
+  if (!slots.length) { $('guests').innerHTML = ''; return; }
+  $('guests').innerHTML = `<div class="notice"><div><b>Bringing guests.</b> Type each guest's name and tap Add.</div>` +
+    slots.map((s, i) => `<form class="row guest-form" data-i="${i}" autocomplete="off"><div class="field" style="flex:1 1 200px"><label for="guest-${i}">${esc(s.label)}</label><div class="row"><input type="text" id="guest-${i}" list="known" placeholder="Guest name"><button class="small" type="submit">Add</button></div></div></form>`).join('') + '</div>';
+  $('guests').querySelectorAll('.guest-form').forEach(f => f.addEventListener('submit', e => {
+    e.preventDefault(); const inp = f.querySelector('input'); if (!inp.value.trim()) return;
+    addName(inp.value, 'guest'); inp.disabled = true; f.querySelector('button').textContent = 'Added'; f.querySelector('button').disabled = true;
+  }));
+}
+
+// ------------------------------------------------ team sheet
+const PRICE_KEY = 'footskill-field-price';
+let fieldPrice = 193.5;
+try { const v = parseFloat(localStorage.getItem(PRICE_KEY)); if (v > 0) fieldPrice = v; } catch (e) {}
+const money = x => '$' + x.toFixed(2);
+
+// The same table as the Numbers sheet: Blue then Red, with the field split among everyone but the goalie.
+function sheetHTML(date, blue, red) {
+  // Saved games don't store the goalie, so put it back on the short side.
+  if (!blue.concat(red).includes('goalie') && blue.length !== red.length) {
+    if (blue.length < red.length) blue = blue.concat('goalie'); else red = red.concat('goalie');
+  }
+  const payers = blue.concat(red).filter(n => n !== 'goalie').length;
+  const rows = blue.map(n => [n, 'Blue']).concat(red.map(n => [n, 'Red']));
+  return `<table class="sheet" data-payers="${payers}">
+    <caption data-date>${esc(date)}</caption>
+    <thead><tr><th>Name</th><th>Team</th></tr></thead>
+    <tbody>${rows.map(([n, t]) => `<tr><td>${esc(n)}</td><td class="team-${t}">${t}</td></tr>`).join('')}</tbody>
+    <tfoot>
+      <tr><th>Field Price</th><td><input class="price" type="text" inputmode="decimal" aria-label="Field price" value="${money(fieldPrice)}"></td></tr>
+      <tr><th>$ per player</th><td class="per">${money(fieldPrice / payers)}</td></tr>
+    </tfoot></table>`;
+}
+
+function bindSheet(root) {
+  root.querySelectorAll('.sheet').forEach(tbl => {
+    const input = tbl.querySelector('.price'), per = tbl.querySelector('.per'), payers = +tbl.dataset.payers;
+    input.addEventListener('input', () => {
+      const v = parseFloat(input.value.replace(/[^0-9.]/g, ''));
+      if (!(v > 0)) return;
+      fieldPrice = v; per.textContent = money(v / payers);
+      try { localStorage.setItem(PRICE_KEY, String(v)); } catch (e) {}
+    });
+    input.addEventListener('blur', () => { input.value = money(fieldPrice); });
+  });
+}
+
+// ------------------------------------------------ teams
+function clearTeams() { options = []; chosen = null; $('options').innerHTML = ''; $('new-note').innerHTML = ''; $('pick-status').textContent = ''; }
+
+$('pick-btn').addEventListener('click', async () => {
+  const players = roster.filter(p => !p.out).map(p => p.name);
+  $('pick-btn').disabled = true; $('pick-status').className = 'status'; $('pick-status').textContent = `Trying every split of ${players.length} players…`;
+  try {
+    const r = await api('/api/teams', { players });
+    options = r.options; chosen = null;
+    $('pick-status').textContent = `Top ${options.length}, fairest first.`;
+    $('new-note').innerHTML = r.newPlayers.length ? `<div class="notice"><div><b>New to Footskill:</b> ${r.newPlayers.map(esc).join(', ')}. They start at the default rating. Check the spelling if they've played before.</div></div>` : '';
+    renderOptions();
+  } catch (e) { $('pick-status').className = 'status err'; $('pick-status').textContent = e.message; }
+  finally { $('pick-btn').disabled = false; }
+});
+
+function sideList(names) {
+  return names.map(n => n === 'goalie' ? '<li class="ghost">Goalie (ghost)</li>' : `<li>${esc(n)}${known.has(n) ? '' : '<span class="tag">new</span>'}</li>`).join('');
+}
+
+function renderOptions() {
+  $('options').innerHTML = options.map((o, i) => `
+    <div class="opt${chosen === i ? ' chosen' : ''}">
+      <div class="opt-head"><span class="t">Option ${i + 1}</span><span class="fair">${pct(o.fairness)} fair</span></div>
+      <div class="odds" role="img" aria-label="Blue ${pct(o.blueWin)}, Red ${pct(1 - o.blueWin)}"><div class="b" style="flex:${o.blueWin}"></div><div class="r" style="flex:${1 - o.blueWin}"></div></div>
+      <div class="sides">
+        <div class="side blue"><h3><span>Blue</span><span class="num">${pct(o.blueWin)}</span></h3><ul>${sideList(o.blue)}</ul></div>
+        <div class="side red"><h3><span>Red</span><span class="num">${pct(1 - o.blueWin)}</span></h3><ul>${sideList(o.red)}</ul></div>
+      </div>
+      ${chosen === i ? sheetHTML(nextDate, o.blue, o.red) + saveForm(o) : `<div class="row"><button class="small" data-choose="${i}">Use these teams</button></div>`}
+    </div>`).join('');
+  $('options').querySelectorAll('[data-choose]').forEach(b => b.addEventListener('click', () => { chosen = +b.dataset.choose; renderOptions(); }));
+  const form = $('save-form');
+  bindSheet($('options'));
+  if (form) {
+    form.addEventListener('submit', saveGame);
+    $('game-date').addEventListener('input', e => { const c = $('options').querySelector('[data-date]'); if (c) c.textContent = e.target.value; });
+    $('copy-btn').addEventListener('click', () => copyTeams(options[chosen]));
+    $('unchoose').addEventListener('click', () => { chosen = null; renderOptions(); });
+  }
+}
+
+function saveForm() {
+  return `<form class="save" id="save-form" autocomplete="off">
+    <div class="field"><label for="game-date">Game date</label><input type="text" id="game-date" inputmode="numeric" value="${esc(nextDate)}"></div>
+    <div class="row"><button class="primary" type="submit">Save game</button><button type="button" class="small" id="copy-btn">Copy for Slack</button><button type="button" class="linkbtn" id="unchoose">Pick a different option</button></div>
+    <span class="status" id="save-status"></span>
+  </form>`;
+}
+
+function teamsText(o) {
+  const line = (label, names) => `*${label}* (${pct(label === 'Blue' ? o.blueWin : 1 - o.blueWin)}): ` + names.map(n => n === 'goalie' ? 'goalie' : n).join(', ');
+  return `${line('Blue', o.blue)}\n${line('Red', o.red)}`;
+}
+
+async function copyTeams(o) {
+  const text = teamsText(o), status = $('save-status');
+  try { await navigator.clipboard.writeText(text); status.textContent = 'Copied. Paste it into Slack.'; return; } catch (e) {}
+  const ta = $('copy-area'); ta.value = text; ta.select();
+  try { document.execCommand('copy'); status.textContent = 'Copied. Paste it into Slack.'; }
+  catch (e) { status.textContent = text; }
+}
+
+async function saveGame(e) {
+  e.preventDefault();
+  const o = options[chosen], status = $('save-status');
+  status.className = 'status'; status.textContent = 'Saving…';
+  try {
+    const r = await api('/api/games', { date: $('game-date').value, blue: o.blue, red: o.red });
+    status.textContent = `Saved for ${r.game.date}. Enter the result below after the game.`;
+    e.target.querySelector('button[type=submit]').disabled = true;
+    loadGames();
+  } catch (err) { status.className = 'status err'; status.textContent = err.message; }
+}
+
+// ------------------------------------------------ results
+async function loadGames() {
+  try {
+    const r = await api('/api/games?limit=6');
+    $('games').innerHTML = r.games.map((g, i) => {
+      const pending = g.result === 'Pending';
+      const cls = ['Blue', 'Red', 'Balanced', 'Pending'].includes(g.result) ? g.result : 'other';
+      return `<div class="game" data-i="${i}">
+        <div class="game-head"><b>${esc(g.date)}</b><span class="pill ${cls}">${esc(RESULT_LABEL[g.result] ?? g.result)}</span></div>
+        <div class="lineup"><div><span class="k Blue"></span>${g.blue.map(esc).join(', ')}</div><div><span class="k Red"></span>${g.red.map(esc).join(', ')}</div></div>
+        ${pending ? '' : `<div class="row"><button class="linkbtn" data-change>Change result</button></div>`}
+        <div class="results"${pending ? '' : ' hidden'} data-results>
+            <button class="rb-Blue" data-r="Blue">Blue won</button><button class="rb-Red" data-r="Red">Red won</button>
+            <button data-r="Balanced">Draw</button><button data-r="Not Tracked">Not tracked</button></div>
+        ${pending ? `<div class="row" style="justify-content:space-between"><button class="linkbtn" data-sheet>Show team sheet</button><button class="linkbtn" data-del>Remove this game</button></div>
+          <div data-sheet-box hidden>${sheetHTML(g.date, g.blue, g.red)}</div>` : ''}
+        <span class="status" data-status></span>
+      </div>`;
+    }).join('') || '<p class="muted">No games yet.</p>';
+    bindSheet($('games'));
+    $('games').querySelectorAll('.game').forEach(el => {
+      const g = r.games[+el.dataset.i], st = el.querySelector('[data-status]');
+      el.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', async () => {
+        try { await api('/api/games/result', { date: g.date, result: b.dataset.r }); loadGames(); }
+        catch (e) { st.className = 'status err'; st.textContent = e.message; }
+      }));
+      const ch = el.querySelector('[data-change]');
+      if (ch) ch.addEventListener('click', () => { const box = el.querySelector('[data-results]'); box.hidden = !box.hidden; ch.textContent = box.hidden ? 'Change result' : 'Keep result'; });
+      const sb = el.querySelector('[data-sheet]');
+      if (sb) sb.addEventListener('click', () => { const box = el.querySelector('[data-sheet-box]'); box.hidden = !box.hidden; sb.textContent = box.hidden ? 'Show team sheet' : 'Hide team sheet'; });
+      const del = el.querySelector('[data-del]');
+      if (del) del.addEventListener('click', async () => {
+        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Tap again to remove'; return; }
+        try { await api('/api/games/delete', { date: g.date }); loadGames(); }
+        catch (e) { st.className = 'status err'; st.textContent = e.message; }
+      });
+    });
+  } catch (e) { $('games').innerHTML = `<p class="status err">${esc(e.message)}</p>`; }
+}
+
+// ------------------------------------------------ boot
+(async function boot() {
+  try {
+    const r = await api('/api/players');
+    known = new Map(r.players.map(p => [p.name, p.games]));
+    $('known').innerHTML = r.players.map(p => `<option value="${esc(p.name)}"></option>`).join('');
+  } catch (e) {}
+  const had = restore();
+  renderRoster();
+  loadGames();
+  if (!had) loadSlack(); else $('slack-status').textContent = 'Your list from earlier today. Reload to start over from Slack.';
+})();
+</script>
+</body>
+</html>

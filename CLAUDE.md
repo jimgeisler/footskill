@@ -50,13 +50,19 @@ Endpoints:
 - `POST /games` - Create new game
 - `POST /updategame` - Update existing game
 
-### Footskill Almanac dashboard (deep-thought)
-A stats dashboard (attendance, form, most improved, streaks, upsets, the ghost goalie) served by `dashboard/app.py` (Flask + gunicorn in Docker). Stats are computed by `dashboard/stats.py` and recomputed whenever the files in `team-rankings-db/` change.
+### Footskill web app (deep-thought)
+A Flask app (`dashboard/app.py`, gunicorn in Docker) with two pages:
+- `/` - Footskill Almanac stats dashboard (attendance, form, most improved, streaks, upsets, the ghost goalie). Stats come from `dashboard/stats.py` and are recomputed only when the data files change.
+- `/matchday` - weekly team picker: loads this week's Slack sign-ups (same logic as `slack-teams`), lets you mark bailed players and add guests, shows the top 5 team splits, saves the chosen teams as a `Pending` game with a Numbers-style team sheet (field price split among everyone but the goalie), and records the result after the game.
 
-- Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server, data mounted from `~/footskill/team-rankings-db`)
-- `dashboard/deploy.sh` - copy code and data to deep-thought and rebuild the container
-- `dashboard/deploy.sh --data` - copy only the game data; the dashboard picks it up on the next page load
-- For now the laptop's `team-rankings-db/` is the source of truth: deploying overwrites the server's copy
+Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server).
+
+**deep-thought holds the real data.** `~/footskill/team-rankings-db/` on the server (games, starting ratings, and `slack_player_map.json`) is mounted into the container, and the Slack token lives in `~/footskill/.env`. The laptop copies are just snapshots.
+- `dashboard/deploy.sh` - copy code to deep-thought and rebuild the container (never touches data)
+- `dashboard/deploy.sh --pull` - copy the server's data to the laptop (do this before using the CLI or committing data)
+- `dashboard/deploy.sh --push-data` - overwrite the server's data with the laptop's copy (asks first; loses games saved on the server since the last pull)
+
+`Pending` games (teams picked, not played yet) are skipped by ratings and the Almanac, like `Not Tracked`.
 
 ## Architecture
 

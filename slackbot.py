@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 CHANNEL_ID = 'CAK6KLTCY'  # #general
-PLAYER_MAP_FILE = os.path.join(os.path.dirname(__file__), 'slack_player_map.json')
+PLAYER_MAP_FILE = os.getenv('SLACK_PLAYER_MAP_FILE', os.path.join(os.path.dirname(__file__), 'slack_player_map.json'))
 
 def get_client():
     ssl_context = ssl.create_default_context(cafile=certifi.where())

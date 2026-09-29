@@ -50,6 +50,8 @@ p { margin: 0; }
 .muted { color: var(--ink-3); }
 
 header { display: grid; gap: 12px; }
+.topnav { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.topnav a { color: var(--accent); font-weight: 600; text-decoration: none; font-size: 14px; }
 header .meta { font: 13px/1.4 var(--font-mono); color: var(--ink-3); }
 
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 2px solid var(--ink); }
@@ -167,7 +169,7 @@ footer { font-size: 12.5px; color: var(--ink-3); border-top: 1px solid var(--lin
 
 <div class="wrap">
   <header>
-    <div class="eyebrow">Monday night footy · since <span id="since"></span></div>
+    <div class="topnav"><div class="eyebrow">Monday night footy · since <span id="since"></span></div><a href="/matchday">Match Day →</a></div>
     <h1>Footskill Almanac</h1>
     <p class="lede">Who shows up, who's on a run, and which results nobody saw coming. Built from every game in the Footskill database through <b id="thru"></b>.</p>
   </header>

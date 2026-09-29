@@ -1,55 +1,209 @@
-"""Footskill Almanac: serves the stats dashboard, recomputed whenever the game data changes."""
+"""Footskill web app: the Almanac stats dashboard and the Match Day team picker."""
 import json
 import os
 import sys
 import threading
+from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The footskill modules open 'team-rankings-db/...' relative to the working directory.
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
-from flask import Flask, render_template, send_from_directory  # noqa: E402
+from flask import Flask, jsonify, render_template, request, send_from_directory  # noqa: E402
 from tinydb import TinyDB  # noqa: E402
 
+import constants  # noqa: E402
 import datamanager  # noqa: E402
-
+import output  # noqa: E402
+import slackbot  # noqa: E402
 import stats  # noqa: E402
+from playersmanager import PlayersManager  # noqa: E402
 
 DATA_FILES = [os.path.join(ROOT, 'team-rankings-db', f) for f in ('db.json', 'player-starting-ratings.json')]
+RESULTS = [constants.blue, constants.red, constants.balanced, constants.notTracked]
+TEAM_OPTIONS = 5
 
 app = Flask(__name__)
+# TinyDB isn't thread-safe, and ratings are rebuilt from the files, so every data access goes through this lock.
+_lock = threading.RLock()
 _cache = {'key': None, 'json': None}
-_lock = threading.Lock()
 
 
 def _data_key():
     return tuple(os.stat(f).st_mtime_ns if os.path.exists(f) else 0 for f in DATA_FILES)
 
 
+def _refresh():
+    """Reload the data files and ratings if they changed since the last request. Call with _lock held."""
+    key = _data_key()
+    if key == _cache['key']:
+        return
+    # A sync replaces the files, so reopen them rather than read the old copies.
+    datamanager.db = TinyDB(datamanager.database)
+    datamanager.player_ratings_db = TinyDB(datamanager.player_ratings_database)
+    output.playersManager = PlayersManager()
+    data = stats.compute_stats()
+    # Escape '</' so player names can never close the <script> tag.
+    _cache['json'] = json.dumps(data, default=str).replace('</', '<\\/')
+    _cache['key'] = key
+
+
 def stats_json():
     with _lock:
-        key = _data_key()
-        if key != _cache['key']:
-            # A sync replaces the files, so reopen them rather than read the old copies.
-            datamanager.db = TinyDB(datamanager.database)
-            datamanager.player_ratings_db = TinyDB(datamanager.player_ratings_database)
-            data = stats.compute_stats()
-            # Escape '</' so player names can never close the <script> tag.
-            _cache['json'] = json.dumps(data, default=str).replace('</', '<\\/')
-            _cache['key'] = key
+        _refresh()
         return _cache['json']
 
+
+def error(message, status=400):
+    return jsonify({'error': message}), status
+
+
+def _known_players():
+    """Real players, most games first."""
+    players = [p for p in output.playersManager.tempAllPlayers if p['name'] != 'goalie' and p['records']]
+    players.sort(key=lambda p: (-p['records'][-1]['games_played'], p['name']))
+    return [{'name': p['name'], 'games': p['records'][-1]['games_played']} for p in players]
+
+
+def _game_json(g):
+    return {'date': g['date'], 'blue': g['blue_team'], 'red': g['red_team'], 'result': g['result']}
+
+
+# ---------------------------------------------------------------- pages
 
 @app.route('/')
 def almanac():
     return render_template('almanac.html', data=stats_json())
 
 
+@app.route('/matchday')
+def matchday():
+    return render_template('matchday.html')
+
+
+# ---------------------------------------------------------------- api
+
 @app.route('/api/stats')
 def api_stats():
     return app.response_class(stats_json(), mimetype='application/json')
 
+
+@app.route('/api/players')
+def api_players():
+    with _lock:
+        _refresh()
+        return jsonify({'players': _known_players()})
+
+
+@app.route('/api/slack/attendees')
+def api_slack_attendees():
+    client = slackbot.get_client()
+    if not client:
+        return error('The Slack token is missing on the server. Add SLACK_BOT_TOKEN to ~/footskill/.env.', 500)
+    try:
+        post = slackbot.find_weekly_post(client)
+        if not post:
+            return error("Couldn't find this week's sign-up post in #general from the last 7 days.", 404)
+        attendees, unmapped, guests = slackbot.get_attendees_from_post(client, post)
+    except Exception as e:  # Slack API errors
+        return error(f'Slack request failed: {e}', 502)
+    return jsonify({
+        'attendees': attendees,
+        'unmapped': [{'id': uid, 'name': name} for uid, name in unmapped],
+        'guests': [{'host': host, 'count': count} for host, count in guests],
+        'postedTs': float(post['ts']),
+    })
+
+
+@app.route('/api/teams', methods=['POST'])
+def api_teams():
+    names = [n.strip() for n in (request.get_json(silent=True) or {}).get('players', []) if n and n.strip()]
+    names = list(dict.fromkeys(n for n in names if n != 'goalie'))  # the goalie is added automatically
+    if len(names) < 4:
+        return error('Add at least 4 players to pick teams.')
+    if len(names) > 20:
+        return error('Team picking tries every split, so it tops out at 20 players.')
+    if any(',' in n for n in names):
+        return error('Player names can\'t contain commas.')
+    with _lock:
+        _refresh()
+        known = {p['name'] for p in output.playersManager.tempAllPlayers}
+        options = output.generateTeamsWithPlayers(', '.join(names))[:TEAM_OPTIONS]
+    return jsonify({
+        'newPlayers': [n for n in names if n not in known],
+        'options': [{
+            'blue': [p['name'] for p in o['blue']],
+            'red': [p['name'] for p in o['red']],
+            'blueWin': o['blue_win'],
+            'fairness': o['fairness'],
+        } for o in options],
+    })
+
+
+@app.route('/api/games')
+def api_games():
+    limit = request.args.get('limit', default=8, type=int)
+    with _lock:
+        _refresh()
+        games = datamanager.getAllGames(reverse=True)[:limit]
+    return jsonify({'games': [_game_json(g) for g in games]})
+
+
+@app.route('/api/games', methods=['POST'])
+def api_save_game():
+    body = request.get_json(silent=True) or {}
+    game_date = (body.get('date') or '').strip()
+    try:
+        m, d, y = (int(x) for x in game_date.split('/'))
+        date(y, m, d)
+    except ValueError:
+        return error('Use a date like 9/28/2026.')
+    game_date = f'{m}/{d}/{y}'
+    # The goalie is added back automatically whenever the sides are uneven.
+    blue = [n for n in body.get('blue', []) if n != 'goalie']
+    red = [n for n in body.get('red', []) if n != 'goalie']
+    if not blue or not red:
+        return error('Both teams need players.')
+    with _lock:
+        _refresh()
+        if datamanager.getGame(game_date):
+            return error(f'There is already a game saved for {game_date}.', 409)
+        game = datamanager.createNewGame(game_date, blue, red, constants.pending)
+    return jsonify({'game': _game_json(game)})
+
+
+@app.route('/api/games/result', methods=['POST'])
+def api_game_result():
+    body = request.get_json(silent=True) or {}
+    result = body.get('result')
+    if result not in RESULTS:
+        return error(f'Result must be one of: {", ".join(RESULTS)}.')
+    with _lock:
+        _refresh()
+        game = datamanager.getGame(body.get('date', ''))
+        if not game:
+            return error('That game is not in the database.', 404)
+        game['result'] = result
+        datamanager.updateGame(game)
+    return jsonify({'game': _game_json(game)})
+
+
+@app.route('/api/games/delete', methods=['POST'])
+def api_delete_game():
+    body = request.get_json(silent=True) or {}
+    with _lock:
+        _refresh()
+        game = datamanager.getGame(body.get('date', ''))
+        if not game:
+            return error('That game is not in the database.', 404)
+        if game['result'] != constants.pending:
+            return error('Only games that haven\'t been played yet can be removed here.')
+        datamanager.deleteGame(game['date'])
+    return jsonify({'deleted': game['date']})
+
+
+# ---------------------------------------------------------------- app shell
 
 @app.route('/manifest.webmanifest')
 def manifest():

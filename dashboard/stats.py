@@ -8,6 +8,7 @@ from playersmanager import PlayersManager
 from output import win_probability
 
 TRACKED = ('Red', 'Blue', 'Balanced')
+PENDING = 'Pending'
 
 
 def d(s):
@@ -21,7 +22,7 @@ def norm(s):
 
 
 def compute_stats():
-    games = sorted(datamanager.getAllGames(), key=lambda g: d(g['date']))
+    games = sorted((g for g in datamanager.getAllGames() if g['result'] != PENDING), key=lambda g: d(g['date']))
     for g in games: g['date'] = norm(g['date'])
 
     # replay ratings to get pre-game win probability
