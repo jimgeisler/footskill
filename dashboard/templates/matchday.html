@@ -119,6 +119,16 @@ input[type=text] { font: 16px var(--font-body); padding: 10px 12px; min-height: 
 .sheet tfoot td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sheet .per { color: var(--money); }
 .sheet input.price { width: 100%; text-align: right; font: 600 16px var(--font-body); background: transparent; border: 0; border-bottom: 1.5px dashed var(--ink-3); color: var(--ink); padding: 2px 0; min-height: 0; border-radius: 0; }
+.changes { font-size: 13px; color: var(--ink-2); border-left: 2px solid var(--accent); padding-left: 10px; }
+.changes b { font-weight: 600; color: var(--ink); }
+.links { gap: 16px; }
+.links:empty { display: none; }
+.pchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pchip { display: inline-flex; align-items: stretch; border: 1.5px solid var(--line); border-radius: 999px; background: var(--bg); overflow: hidden; }
+.side.blue .pchip { border-color: var(--blue); } .side.red .pchip { border-color: var(--red); }
+.pchip button { background: none; border: 0; border-radius: 0; min-height: 36px; color: var(--ink); font: 500 14px var(--font-body); }
+.pchip .nm { padding: 6px 4px 6px 12px; }
+.pchip .x { padding: 6px 10px 6px 6px; color: var(--ink-3); font: 500 12px var(--font-mono); }
 .linkbtn { background: none; border: 0; padding: 4px 0; min-height: 0; color: var(--ink-3); font-weight: 500; font-size: 13px; text-decoration: underline; }
 textarea.copy { position: fixed; left: -9999px; top: 0; }
 </style>
@@ -374,43 +384,99 @@ async function saveGame(e) {
 }
 
 // ------------------------------------------------ results
-async function loadGames() {
-  try {
-    const r = await api('/api/games?limit=6');
-    $('games').innerHTML = r.games.map((g, i) => {
-      const pending = g.result === 'Pending';
-      const cls = ['Blue', 'Red', 'Balanced', 'Pending'].includes(g.result) ? g.result : 'other';
-      return `<div class="game" data-i="${i}">
-        <div class="game-head"><b>${esc(g.date)}</b><span class="pill ${cls}">${esc(RESULT_LABEL[g.result] ?? g.result)}</span></div>
-        <div class="lineup"><div><span class="k Blue"></span>${g.blue.map(esc).join(', ')}</div><div><span class="k Red"></span>${g.red.map(esc).join(', ')}</div></div>
-        ${pending ? '' : `<div class="row"><button class="linkbtn" data-change>Change result</button></div>`}
-        <div class="results"${pending ? '' : ' hidden'} data-results>
-            <button class="rb-Blue" data-r="Blue">Blue won</button><button class="rb-Red" data-r="Red">Red won</button>
-            <button data-r="Balanced">Draw</button><button data-r="Not Tracked">Not tracked</button></div>
-        ${pending ? `<div class="row" style="justify-content:space-between"><button class="linkbtn" data-sheet>Show team sheet</button><button class="linkbtn" data-del>Remove this game</button></div>
-          <div data-sheet-box hidden>${sheetHTML(g.date, g.blue, g.red)}</div>` : ''}
-        <span class="status" data-status></span>
-      </div>`;
-    }).join('') || '<p class="muted">No games yet.</p>';
-    bindSheet($('games'));
-    $('games').querySelectorAll('.game').forEach(el => {
-      const g = r.games[+el.dataset.i], st = el.querySelector('[data-status]');
-      el.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', async () => {
-        try { await api('/api/games/result', { date: g.date, result: b.dataset.r }); loadGames(); }
-        catch (e) { st.className = 'status err'; st.textContent = e.message; }
-      }));
-      const ch = el.querySelector('[data-change]');
-      if (ch) ch.addEventListener('click', () => { const box = el.querySelector('[data-results]'); box.hidden = !box.hidden; ch.textContent = box.hidden ? 'Change result' : 'Keep result'; });
-      const sb = el.querySelector('[data-sheet]');
-      if (sb) sb.addEventListener('click', () => { const box = el.querySelector('[data-sheet-box]'); box.hidden = !box.hidden; sb.textContent = box.hidden ? 'Show team sheet' : 'Hide team sheet'; });
-      const del = el.querySelector('[data-del]');
-      if (del) del.addEventListener('click', async () => {
-        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Tap again to remove'; return; }
-        try { await api('/api/games/delete', { date: g.date }); loadGames(); }
-        catch (e) { st.className = 'status err'; st.textContent = e.message; }
-      });
+let games = [];
+const ui = {};   // per game date: { blue, red } while the lineup is being changed, plus which panels are open
+
+// What changed between the picked teams and the teams that actually played.
+function changesText(g, blue, red) {
+  if (!g.pickedBlue || !g.pickedRed) return '';
+  const picked = new Map(g.pickedBlue.map(n => [n, 'Blue']).concat(g.pickedRed.map(n => [n, 'Red'])));
+  const now = new Map(blue.map(n => [n, 'Blue']).concat(red.map(n => [n, 'Red'])));
+  const moved = [], out = [], added = [];
+  picked.forEach((side, n) => { if (!now.has(n)) out.push(n); else if (now.get(n) !== side) moved.push(`${n} to ${now.get(n)}`); });
+  now.forEach((side, n) => { if (!picked.has(n)) added.push(`${n} (${side})`); });
+  const parts = [];
+  if (moved.length) parts.push(`Switched: ${moved.join(', ')}`);
+  if (out.length) parts.push(`Out: ${out.join(', ')}`);
+  if (added.length) parts.push(`In: ${added.join(', ')}`);
+  return parts.map(esc).join('<br>');
+}
+
+function editorHTML(i, blue, red) {
+  const chip = (n, side) => `<span class="pchip"><button type="button" class="nm" data-move="${side}" data-n="${esc(n)}">${esc(n)}</button><button type="button" class="x" data-rm="${side}" data-n="${esc(n)}" aria-label="Take ${esc(n)} out">✕</button></span>`;
+  return `<div class="sides">
+      <div class="side blue"><h3><span>Blue</span><span class="num">${blue.length}</span></h3><div class="pchips">${blue.map(n => chip(n, 'Blue')).join('')}</div></div>
+      <div class="side red"><h3><span>Red</span><span class="num">${red.length}</span></h3><div class="pchips">${red.map(n => chip(n, 'Red')).join('')}</div></div>
+    </div>
+    <p class="small muted">Tap a name to switch sides. Tap ✕ to take them out.</p>
+    <form class="row" data-add autocomplete="off"><input type="text" id="lineup-add-${i}" list="known" placeholder="Add a player"><button type="submit" class="small" data-side="Blue">+ Blue</button><button type="submit" class="small" data-side="Red">+ Red</button></form>`;
+}
+
+function gameHTML(g, i) {
+  const u = ui[g.date] || (ui[g.date] = {});
+  const pending = g.result === 'Pending';
+  const blue = u.blue || g.blue, red = u.red || g.red;
+  const cls = ['Blue', 'Red', 'Balanced', 'Pending'].includes(g.result) ? g.result : 'other';
+  const changes = changesText(g, blue, red);
+  const showResults = pending || u.open;
+  return `<div class="game" data-i="${i}">
+    <div class="game-head"><b>${esc(g.date)}</b><span class="pill ${cls}">${esc(RESULT_LABEL[g.result] ?? g.result)}</span></div>
+    ${u.blue ? editorHTML(i, blue, red) : `<div class="lineup"><div><span class="k Blue"></span>${blue.map(esc).join(', ')}</div><div><span class="k Red"></span>${red.map(esc).join(', ')}</div></div>`}
+    ${changes ? `<div class="changes"><b>${u.blue ? 'Changes from the picked teams' : 'Teams changed on the field'}</b><br>${changes}</div>` : ''}
+    <div class="row links">
+      ${showResults && !u.blue ? '<button class="linkbtn" data-edit>Change teams</button>' : ''}
+      ${u.blue ? '<button class="linkbtn" data-cancel>Cancel team changes</button>' : ''}
+      ${!pending ? `<button class="linkbtn" data-open>${u.open ? 'Keep result' : 'Change result or teams'}</button>` : ''}
+    </div>
+    ${showResults ? `${u.blue ? '<p class="small">Tap the result to save it along with these teams.</p>' : ''}<div class="results">
+        <button class="rb-Blue" data-r="Blue">Blue won</button><button class="rb-Red" data-r="Red">Red won</button>
+        <button data-r="Balanced">Draw</button><button data-r="Not Tracked">Not tracked</button></div>` : ''}
+    ${pending ? `<div class="row" style="justify-content:space-between"><button class="linkbtn" data-sheet>${u.sheet ? 'Hide' : 'Show'} team sheet</button><button class="linkbtn" data-del>Remove this game</button></div>
+      <div data-sheet-box${u.sheet ? '' : ' hidden'}>${sheetHTML(g.date, blue, red)}</div>` : ''}
+    <span class="status" data-status></span>
+  </div>`;
+}
+
+function renderGames() {
+  $('games').innerHTML = games.map(gameHTML).join('') || '<p class="muted">No games yet.</p>';
+  bindSheet($('games'));
+  $('games').querySelectorAll('.game').forEach(el => {
+    const g = games[+el.dataset.i], u = ui[g.date], st = el.querySelector('[data-status]');
+    const on = (sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', e => fn(b, e)));
+    const fail = e => { st.className = 'status err'; st.textContent = e.message; };
+
+    on('[data-r]', async b => {
+      const body = { date: g.date, result: b.dataset.r };
+      if (u.blue) { body.blue = u.blue; body.red = u.red; }
+      try { await api('/api/games/result', body); delete ui[g.date]; loadGames(); } catch (e) { fail(e); }
     });
-  } catch (e) { $('games').innerHTML = `<p class="status err">${esc(e.message)}</p>`; }
+    on('[data-edit]', () => { u.blue = g.blue.slice(); u.red = g.red.slice(); renderGames(); });
+    on('[data-cancel]', () => { delete u.blue; delete u.red; renderGames(); });
+    on('[data-open]', () => { u.open = !u.open; if (!u.open) { delete u.blue; delete u.red; } renderGames(); });
+    on('[data-sheet]', () => { u.sheet = !u.sheet; renderGames(); });
+    on('[data-move]', b => {
+      const n = b.dataset.n, from = b.dataset.move === 'Blue' ? u.blue : u.red, to = from === u.blue ? u.red : u.blue;
+      from.splice(from.indexOf(n), 1); to.push(n); renderGames();
+    });
+    on('[data-rm]', b => { const list = b.dataset.rm === 'Blue' ? u.blue : u.red; list.splice(list.indexOf(b.dataset.n), 1); renderGames(); });
+    const add = el.querySelector('[data-add]');
+    if (add) add.addEventListener('submit', e => {
+      e.preventDefault();
+      const input = add.querySelector('input'), n = input.value.trim(), side = e.submitter?.dataset.side || 'Blue';
+      if (!n || n === 'goalie') return;
+      if (u.blue.includes(n) || u.red.includes(n)) { st.className = 'status err'; st.textContent = `${n} is already on a team.`; return; }
+      (side === 'Blue' ? u.blue : u.red).push(n); renderGames();
+    });
+    on('[data-del]', async b => {
+      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
+      try { await api('/api/games/delete', { date: g.date }); delete ui[g.date]; loadGames(); } catch (e) { fail(e); }
+    });
+  });
+}
+
+async function loadGames() {
+  try { games = (await api('/api/games?limit=6')).games; renderGames(); }
+  catch (e) { $('games').innerHTML = `<p class="status err">${esc(e.message)}</p>`; }
 }
 
 // ------------------------------------------------ boot

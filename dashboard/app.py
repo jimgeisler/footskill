@@ -67,7 +67,20 @@ def _known_players():
 
 
 def _game_json(g):
-    return {'date': g['date'], 'blue': g['blue_team'], 'red': g['red_team'], 'result': g['result']}
+    return {'date': g['date'], 'blue': g['blue_team'], 'red': g['red_team'], 'result': g['result'],
+            'pickedBlue': g.get('picked_blue'), 'pickedRed': g.get('picked_red')}
+
+
+def _lineup(body):
+    """Blue and red player lists from a request, or an error message."""
+    # The goalie is added back automatically whenever the sides are uneven.
+    blue = [n.strip() for n in body.get('blue', []) if n.strip() and n.strip() != 'goalie']
+    red = [n.strip() for n in body.get('red', []) if n.strip() and n.strip() != 'goalie']
+    if not blue or not red:
+        return None, None, 'Both teams need players.'
+    if len(set(blue + red)) != len(blue + red):
+        return None, None, 'A player is listed twice.'
+    return blue, red, None
 
 
 # ---------------------------------------------------------------- pages
@@ -160,16 +173,17 @@ def api_save_game():
     except ValueError:
         return error('Use a date like 9/28/2026.')
     game_date = f'{m}/{d}/{y}'
-    # The goalie is added back automatically whenever the sides are uneven.
-    blue = [n for n in body.get('blue', []) if n != 'goalie']
-    red = [n for n in body.get('red', []) if n != 'goalie']
-    if not blue or not red:
-        return error('Both teams need players.')
+    blue, red, problem = _lineup(body)
+    if problem:
+        return error(problem)
     with _lock:
         _refresh()
         if datamanager.getGame(game_date):
             return error(f'There is already a game saved for {game_date}.', 409)
         game = datamanager.createNewGame(game_date, blue, red, constants.pending)
+        # Keep the teams as picked, so changes made on the field can be seen later.
+        game = dict(game, picked_blue=list(blue), picked_red=list(red))
+        datamanager.updateGame(game)
     return jsonify({'game': _game_json(game)})
 
 
@@ -184,6 +198,13 @@ def api_game_result():
         game = datamanager.getGame(body.get('date', ''))
         if not game:
             return error('That game is not in the database.', 404)
+        if 'blue' in body or 'red' in body:
+            blue, red, problem = _lineup(body)
+            if problem:
+                return error(problem)
+            game.setdefault('picked_blue', game['blue_team'])
+            game.setdefault('picked_red', game['red_team'])
+            game['blue_team'], game['red_team'] = blue, red
         game['result'] = result
         datamanager.updateGame(game)
     return jsonify({'game': _game_json(game)})

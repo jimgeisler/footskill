@@ -53,7 +53,7 @@ Endpoints:
 ### Footskill web app (deep-thought)
 A Flask app (`dashboard/app.py`, gunicorn in Docker) with two pages:
 - `/` - Footskill Almanac stats dashboard (attendance, form, most improved, streaks, upsets, the ghost goalie). Stats come from `dashboard/stats.py` and are recomputed only when the data files change.
-- `/matchday` - weekly team picker: loads this week's Slack sign-ups (same logic as `slack-teams`), lets you mark bailed players and add guests, shows the top 5 team splits, saves the chosen teams as a `Pending` game with a Numbers-style team sheet (field price split among everyone but the goalie), and records the result after the game.
+- `/matchday` - weekly team picker: loads this week's Slack sign-ups (same logic as `slack-teams`), lets you mark bailed players and add guests, shows the top 5 team splits, saves the chosen teams as a `Pending` game with a Numbers-style team sheet (field price split among everyone but the goalie), and records the result after the game. The lineup can be edited when recording the result if teams changed on the field; the teams as originally picked are kept in the game's `picked_blue` / `picked_red` fields.
 
 Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server).
 
