@@ -14,7 +14,9 @@ Dependencies are installed in `foot/lib/python3.13/site-packages/` and include:
 - trueskill (TrueSkill ranking algorithm)
 - tinydb (JSON-based database)
 - scipy (statistics)
-- flask (REST API server)
+- slack_sdk, python-dotenv, certifi (Slack sign-ups for `slack-teams`)
+
+Flask is **not** installed in `foot/`. The web app runs in Docker with its own dependencies (`dashboard/requirements.txt`).
 
 ## Running the Application
 
@@ -37,8 +39,15 @@ Available commands:
 - `lasttengames` - Show player participation counts in the last 10 games
 - `uneven-games` - Show games where teams had unequal numbers of players
 - `numberofgames` - Show total number of games in the database
+- `save-game-paste [date] [result]` - Save a game by pasting a `Name Team` roster
+- `slack-teams [-playerName ...]` - Generate teams from this week's Slack sign-ups (👍 on the Wednesday post in #general; :one:–:four: reactions mean bringing guests)
+- `slack-attendees` - Show this week's Slack sign-ups
+- `slack-validate` - Check `slack_player_map.json` names against known players
 
-### REST API Server
+The CLI works on the laptop's copy of `team-rankings-db/`. Since the server now holds the real data, run `dashboard/deploy.sh --pull` first (see below).
+
+### Legacy REST API Server
+`server.py` is an old API for the iOS app and is not maintained (it calls `datamanager.getLeaderboard`, which no longer exists). The web app below replaced it.
 ```bash
 foot/bin/python3 server.py
 ```
@@ -51,18 +60,44 @@ Endpoints:
 - `POST /updategame` - Update existing game
 
 ### Footskill web app (deep-thought)
-A Flask app (`dashboard/app.py`, gunicorn in Docker) with two pages:
-- `/` - Footskill Almanac stats dashboard (attendance, form, most improved, streaks, upsets, the ghost goalie). Stats come from `dashboard/stats.py` and are recomputed only when the data files change.
-- `/matchday` - weekly team picker: loads this week's Slack sign-ups (same logic as `slack-teams`), lets you mark bailed players and add guests, shows the top 5 team splits, saves the chosen teams as a `Pending` game with a Numbers-style team sheet (field price split among everyone but the goalie), and records the result after the game. The lineup can be edited when recording the result if teams changed on the field; the teams as originally picked are kept in the game's `picked_blue` / `picked_red` fields.
+A Flask app served by gunicorn in Docker, used from a phone as a home-screen web app. It has two pages:
+- `/` - **Footskill Almanac**, a stats dashboard. It shows headline numbers, games per quarter, last-20-games attendance grid, current form (last 12 results vs career points per game), most improved (win % this year vs last), regulars' win % by year, attendance streaks, newcomers this year, biggest upsets (lowest pre-game TrueSkill odds, goalie included), and a ghost-goalie section.
+- `/matchday` - **Match Day**, the web replacement for `slack-teams`:
+  1. Loads this week's Slack sign-ups. You can mark bailed players out, fill in guest names and add players.
+  2. Shows the top 5 team splits (`output.generateTeamsWithPlayers`).
+  3. The chosen split is saved as a `Pending` game. A Numbers-style team sheet splits the field price among everyone but the goalie; the price is remembered per phone in localStorage and defaults to $193.50.
+  4. After the game, you record the result. The lineup can be edited first if teams changed on the field; the teams as originally picked stay in the game's `picked_blue` / `picked_red` fields.
 
-Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server).
+Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server, host port 8092).
 
-**deep-thought holds the real data.** `~/footskill/team-rankings-db/` on the server (games, starting ratings, and `slack_player_map.json`) is mounted into the container, and the Slack token lives in `~/footskill/.env`. The laptop copies are just snapshots.
+**Files**
+- `dashboard/app.py` - routes and JSON API: `/api/stats`, `/api/players`, `/api/slack/attendees`, `POST /api/teams`, `GET/POST /api/games`, `POST /api/games/result` (optional `blue`/`red` to change the lineup), `POST /api/games/delete` (pending games only).
+- `dashboard/stats.py` - `compute_stats()` for the Almanac. It replays games with `PlayersManager` to get pre-game odds and the goalie's rating history.
+- `dashboard/templates/almanac.html`, `dashboard/templates/matchday.html` - single-file pages (inline CSS/JS, Google Fonts). The Almanac gets its stats JSON injected as `{{ data }}`.
+- `dashboard/static/` - home-screen icons (a mowed pitch with a ball on the centre spot) and the favicon. The manifest is served by `app.py`.
+- `Dockerfile`, `docker-compose.yml`, `.dockerignore` at the repo root. `dashboard/deploy.sh` does deploys.
+
+**How it handles data**
+- All data access goes through one lock in `app.py`, because TinyDB isn't thread-safe.
+- `_refresh()` watches the modification times of `db.json` and `player-starting-ratings.json`. When either changes, it reopens the TinyDB files (a sync replaces them, so the old handles would read stale data), rebuilds `output.playersManager`, and recomputes the stats. Otherwise the cached stats are served.
+- Team picks from the web omit `goalie` from saved lineups. As everywhere else, it's re-added to the short side when ratings are calculated.
+- The default game date is computed on the phone (today if it's Monday, otherwise next Monday), because the server clock runs on UTC.
+
+**deep-thought holds the real data.** `~/footskill/team-rankings-db/` on the server (games, starting ratings, and `slack_player_map.json`, found via `SLACK_PLAYER_MAP_FILE`) is mounted into the container. The Slack token lives in `~/footskill/.env`, which is never committed or baked into the image. The laptop copies are snapshots.
 - `dashboard/deploy.sh` - copy code to deep-thought and rebuild the container (never touches data)
 - `dashboard/deploy.sh --pull` - copy the server's data to the laptop (do this before using the CLI or committing data)
 - `dashboard/deploy.sh --push-data` - overwrite the server's data with the laptop's copy (asks first; loses games saved on the server since the last pull)
 
-`Pending` games (teams picked, not played yet) are skipped by ratings and the Almanac, like `Not Tracked`.
+**Testing changes before deploying.** Don't test writes against the live app. Run a throwaway copy on deep-thought instead:
+1. rsync the code to `~/footskill-staging`.
+2. Copy `~/footskill/team-rankings-db/*.json` into it.
+3. `docker build -t footskill-staging .` and `docker run` it on port 8093, with the data dir mounted and `SLACK_PLAYER_MAP_FILE` set. Add `--env-file .env` only if Slack is needed.
+4. Exercise it with curl.
+5. Remove the container, the image and the directory afterwards.
+
+For phone-width screenshots, headless Chrome won't lay out narrower than 500px. Put the page in a 390px iframe on a harness page served from the same origin (`docker cp` it into the staging container's `dashboard/static/`). Don't use `--disable-web-security`/`--user-data-dir` (Chrome hangs). Wrap the Chrome call in a hard timeout.
+
+**Not done yet:** automatic Git backups of the server data, and pointing the laptop CLI at the server instead of a local copy.
 
 ## Architecture
 
@@ -77,8 +112,9 @@ Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code i
 **footskill.py** - CLI entry point that parses commands and calls appropriate functions
 
 **datamanager.py** - Database layer for games and player starting ratings
-- `createNewGame()` - Add game to history
+- `createNewGame()` - Add game to history (refuses a second game on the same date and returns the existing one)
 - `getAllGames()` - Retrieve game history (sorted by date)
+- `getGame()` / `updateGame()` / `deleteGame()` - Look up, replace, or remove a game by date
 - `addPlayerWithStartingRating()` - Set custom starting rating for new player
 - `getPlayerStartingRating()` - Get custom starting rating if exists
 
@@ -96,10 +132,14 @@ Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code i
 - `getAttendanceStatsByYear()` / `printAttendanceStatsByYear()` - Attendance stats per year including games played, longest streak, fake goalie games, and new player detection
 - `generateTeamsWithPlayers()` - Core team generation logic returning best and second-best team splits
 
-**server.py** - Flask REST API that wraps datamanager functions
+**slackbot.py** - Finds this week's sign-up post in #general and maps Slack users to player names via `slack_player_map.json`
+
+**dashboard/** - The deep-thought web app (see above)
+
+**server.py** - Legacy Flask REST API for the iOS app (unmaintained)
 
 **constants.py** - Shared constants including:
-- Team names: `blue`, `red`, `balanced`, `notTracked`
+- Results: `blue`, `red`, `balanced`, `notTracked`, `pending`
 - `env` - Global TrueSkill environment instance
 
 ### Key Patterns
@@ -110,13 +150,13 @@ Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code i
 
 **Player Cloning**: The `--clone` feature allows generating teams with hypothetical players who have ratings based on existing players. This is useful for "what if" scenarios.
 
-**Goalie Balancing**: When teams have unequal numbers, a virtual "goalie" player is automatically added to the smaller team to balance the TrueSkill calculation.
+**Goalie Balancing**: When teams have unequal numbers, the group really plays a ghost "goalie" on the short side. The virtual "goalie" player is added automatically to the smaller team. It has its own record and TrueSkill rating, which are used both for picking teams and for rating updates. It doesn't pay a share of the field. One game (7/13/2026) lists `goalie` in a lineup explicitly, which has the same effect.
 
-**Game Results**: Games can be `Red`, `Blue`, `Balanced` (draw), or `Not Tracked` (not used for rating updates).
+**Game Results**: Games can be `Red`, `Blue`, `Balanced` (draw), `Not Tracked` (played, not used for rating updates), or `Pending` (teams picked on Match Day, not played yet; skipped by ratings and the Almanac).
 
 ## iOS Application
 
-`FootskillApp/` contains a SwiftUI iOS app that communicates with the Flask REST server:
+`FootskillApp/` is an old SwiftUI iOS app by a friend of the owner. It talks to the legacy `server.py`. It isn't in use, so don't design around it; if it's picked back up, it will be adapted to the new API.
 - Model layer: `Player.swift`, `Game.swift`, `GeneratedTeams.swift`
 - Controller: `DataManager.swift` handles API calls
 - Views: SwiftUI views for player/game lists and team generation
@@ -133,11 +173,15 @@ Both databases use TinyDB (JSON-based):
       "date": "MM/DD/YYYY",
       "blue_team": ["player1", "player2"],
       "red_team": ["player3", "player4"],
-      "result": "Red|Blue|Balanced|Not Tracked"
+      "result": "Red|Blue|Balanced|Not Tracked|Pending",
+      "picked_blue": ["player1", "player2"],
+      "picked_red": ["player3", "player4"]
     }
   ]
 }
 ```
+
+Dates are `M/D/YYYY` (older games may be zero-padded). `picked_blue` / `picked_red` exist only on games saved from Match Day: the teams as generated, before any changes made on the field. Games are stored under a numeric-key `games` table (TinyDB), not a list.
 
 **team-rankings-db/player-starting-ratings.json**:
 ```json
@@ -152,7 +196,7 @@ Both databases use TinyDB (JSON-based):
 
 ## Testing
 
-Tests use pytest and are in files like `test_best_teammate.py`. Run with:
+Tests use pytest (there are currently no test files in the repo). Run with:
 ```bash
 foot/bin/python3 -m pytest test_best_teammate.py
 ```
