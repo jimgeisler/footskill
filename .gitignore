@@ -1,0 +1,8 @@
+**/.DS_Store
+__pycache__/
+Soccer_Teams.json
+team-rankings-db/.DS_Store
+FootskillApp/FootskillApp.xcodeproj/project.xcworkspace/xcuserdata/jimgeisler.xcuserdatad/
+FootskillApp/FootskillApp.xcodeproj/xcuserdata/jimgeisler.xcuserdatad/
+FootskillApp/.DS_Store
+.env
