@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Where development happens
+
+Since 11/30/2026, development happens on **earth-mini** (Mac mini) in `~/Projects/footskill`. The owner drives it from the Claude phone app through an always-on Remote Control host: LaunchAgent `com.jimgeisler.claude-remote-footskill`, which shows up as "earth-mini footskill" and logs to `~/Library/Logs/claude-remote-footskill.log`. GitHub (`origin`) is the shared remote. Commit and push changes there so the laptop copy can `git pull`. `dashboard/deploy.sh` works from earth-mini (it reaches deep-thought over SSH). Docker isn't installed on earth-mini; build and stage on deep-thought.
+
 ## Python Environment
 
 All Python code must be run using the virtual environment located in the `foot/` directory:
