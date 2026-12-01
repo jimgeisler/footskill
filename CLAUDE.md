@@ -71,11 +71,12 @@ A Flask app served by gunicorn in Docker, used from a phone as a home-screen web
   2. Shows the top 5 team splits (`output.generateTeamsWithPlayers`).
   3. The chosen split is saved as a `Pending` game. A Numbers-style team sheet splits the field price among everyone but the goalie; the price is remembered per phone in localStorage and defaults to $193.50.
   4. After the game, you record the result. The lineup can be edited first if teams changed on the field; the teams as originally picked stay in the game's `picked_blue` / `picked_red` fields.
+  - **Add a game by hand** (in step 3) enters teams that weren't picked here, such as a missed week. The date defaults to the Monday before today. You place players on Blue/Red and tap the result (or save as Pending). These games have no `picked_*` fields.
 
 Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server, host port 8092).
 
 **Files**
-- `dashboard/app.py` - routes and JSON API: `/api/stats`, `/api/players`, `/api/slack/attendees`, `POST /api/teams`, `GET/POST /api/games`, `POST /api/games/result` (optional `blue`/`red` to change the lineup), `POST /api/games/delete` (pending games only).
+- `dashboard/app.py` - routes and JSON API: `/api/stats`, `/api/players`, `/api/slack/attendees`, `POST /api/teams`, `GET/POST /api/games` (POST takes optional `result`, and `manual: true` to skip storing `picked_*`), `POST /api/games/result` (optional `blue`/`red` to change the lineup), `POST /api/games/delete` (pending games only).
 - `dashboard/stats.py` - `compute_stats()` for the Almanac. It replays games with `PlayersManager` to get pre-game odds and the goalie's rating history.
 - `dashboard/templates/almanac.html`, `dashboard/templates/matchday.html` - single-file pages (inline CSS/JS, Google Fonts). The Almanac gets its stats JSON injected as `{{ data }}`.
 - `dashboard/static/` - home-screen icons (a mowed pitch with a ball on the centre spot) and the favicon. The manifest is served by `app.py`.
@@ -95,7 +96,7 @@ Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code i
 **Testing changes before deploying.** Don't test writes against the live app. Run a throwaway copy on deep-thought instead:
 1. rsync the code to `~/footskill-staging`.
 2. Copy `~/footskill/team-rankings-db/*.json` into it.
-3. `docker build -t footskill-staging .` and `docker run` it on port 8093, with the data dir mounted and `SLACK_PLAYER_MAP_FILE` set. Add `--env-file .env` only if Slack is needed.
+3. `docker build -t footskill-staging .` and `docker run` it on port 8099 (8093 is now taken by another app), with the data dir mounted and `SLACK_PLAYER_MAP_FILE` set. Add `--env-file .env` only if Slack is needed.
 4. Exercise it with curl.
 5. Remove the container, the image and the directory afterwards.
 

@@ -176,14 +176,20 @@ def api_save_game():
     blue, red, problem = _lineup(body)
     if problem:
         return error(problem)
+    # Games entered by hand (manual) can be saved with their result straight away.
+    manual = bool(body.get('manual'))
+    result = body.get('result', constants.pending)
+    if result not in RESULTS + [constants.pending]:
+        return error(f'Result must be one of: {", ".join(RESULTS + [constants.pending])}.')
     with _lock:
         _refresh()
         if datamanager.getGame(game_date):
             return error(f'There is already a game saved for {game_date}.', 409)
-        game = datamanager.createNewGame(game_date, blue, red, constants.pending)
-        # Keep the teams as picked, so changes made on the field can be seen later.
-        game = dict(game, picked_blue=list(blue), picked_red=list(red))
-        datamanager.updateGame(game)
+        game = datamanager.createNewGame(game_date, blue, red, result)
+        if not manual:
+            # Keep the teams as picked, so changes made on the field can be seen later.
+            game = dict(game, picked_blue=list(blue), picked_red=list(red))
+            datamanager.updateGame(game)
     return jsonify({'game': _game_json(game)})
 
 

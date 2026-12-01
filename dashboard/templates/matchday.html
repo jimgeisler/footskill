@@ -170,6 +170,8 @@ textarea.copy { position: fixed; left: -9999px; top: 0; }
   <section id="results">
     <h2><span class="step">3</span>Results</h2>
     <p class="small muted">Saved games wait here as Pending until you enter the result. Ratings and the Almanac only count finished games.</p>
+    <div class="row"><button class="small" id="manual-btn">+ Add a game by hand</button></div>
+    <div class="game" id="manual" hidden></div>
     <div class="games" id="games"></div>
   </section>
 </div>
@@ -412,6 +414,60 @@ function editorHTML(i, blue, red) {
     <form class="row" data-add autocomplete="off"><input type="text" id="lineup-add-${i}" list="known" placeholder="Add a player"><button type="submit" class="small" data-side="Blue">+ Blue</button><button type="submit" class="small" data-side="Red">+ Red</button></form>`;
 }
 
+// Wires up editorHTML: tap to switch sides, ✕ to take out, + Blue / + Red to add. u holds the blue and red lists.
+function bindEditor(el, u, st, rerender) {
+  const on = (sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
+  on('[data-move]', b => {
+    const n = b.dataset.n, from = b.dataset.move === 'Blue' ? u.blue : u.red, to = from === u.blue ? u.red : u.blue;
+    from.splice(from.indexOf(n), 1); to.push(n); rerender();
+  });
+  on('[data-rm]', b => { const list = b.dataset.rm === 'Blue' ? u.blue : u.red; list.splice(list.indexOf(b.dataset.n), 1); rerender(); });
+  const add = el.querySelector('[data-add]');
+  add.addEventListener('submit', e => {
+    e.preventDefault();
+    const n = add.querySelector('input').value.trim(), side = e.submitter?.dataset.side || 'Blue';
+    if (!n || n === 'goalie') return;
+    if (u.blue.includes(n) || u.red.includes(n)) { st.className = 'status err'; st.textContent = `${n} is already on a team.`; return; }
+    (side === 'Blue' ? u.blue : u.red).push(n); rerender();
+    el.querySelector('[data-add] input').focus();
+  });
+}
+
+// ------------------------------------------------ add a game by hand
+// For games whose teams weren't picked here, such as a missed week. Defaults to the Monday before today.
+const lastMonday = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7 || 7)); return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`; })();
+let manual = null;   // { date, blue, red } while the form is open
+
+function renderManual() {
+  const box = $('manual');
+  box.hidden = !manual; $('manual-btn').hidden = !!manual;
+  if (!manual) { box.innerHTML = ''; return; }
+  const newNames = manual.blue.concat(manual.red).filter(n => !known.has(n));
+  box.innerHTML = `
+    <div class="game-head"><b>Add a game by hand</b><button class="linkbtn" data-close>Cancel</button></div>
+    <div class="field"><label for="manual-date">Game date</label><input type="text" id="manual-date" inputmode="numeric" value="${esc(manual.date)}"></div>
+    ${editorHTML('manual', manual.blue, manual.red)}
+    ${newNames.length ? `<div class="notice"><div><b>New to Footskill:</b> ${newNames.map(esc).join(', ')}. Check the spelling if they've played before.</div></div>` : ''}
+    <p class="small">Tap the result to save the game.</p>
+    <div class="results">
+      <button class="rb-Blue" data-r="Blue">Blue won</button><button class="rb-Red" data-r="Red">Red won</button>
+      <button data-r="Balanced">Draw</button><button data-r="Not Tracked">Not tracked</button></div>
+    <div class="row"><button class="linkbtn" data-r="Pending">Save without a result (Pending)</button></div>
+    <span class="status" data-status></span>`;
+  const st = box.querySelector('[data-status]');
+  bindEditor(box, manual, st, renderManual);
+  $('manual-date').addEventListener('input', e => { manual.date = e.target.value; });
+  box.querySelector('[data-close]').addEventListener('click', () => { manual = null; renderManual(); });
+  box.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', async () => {
+    st.className = 'status'; st.textContent = 'Saving…';
+    try {
+      await api('/api/games', { date: manual.date, blue: manual.blue, red: manual.red, result: b.dataset.r, manual: true });
+      manual = null; renderManual(); loadGames();
+    } catch (e) { st.className = 'status err'; st.textContent = e.message; }
+  }));
+}
+$('manual-btn').addEventListener('click', () => { manual = { date: lastMonday, blue: [], red: [] }; renderManual(); });
+
 function gameHTML(g, i) {
   const u = ui[g.date] || (ui[g.date] = {});
   const pending = g.result === 'Pending';
@@ -454,19 +510,7 @@ function renderGames() {
     on('[data-cancel]', () => { delete u.blue; delete u.red; renderGames(); });
     on('[data-open]', () => { u.open = !u.open; if (!u.open) { delete u.blue; delete u.red; } renderGames(); });
     on('[data-sheet]', () => { u.sheet = !u.sheet; renderGames(); });
-    on('[data-move]', b => {
-      const n = b.dataset.n, from = b.dataset.move === 'Blue' ? u.blue : u.red, to = from === u.blue ? u.red : u.blue;
-      from.splice(from.indexOf(n), 1); to.push(n); renderGames();
-    });
-    on('[data-rm]', b => { const list = b.dataset.rm === 'Blue' ? u.blue : u.red; list.splice(list.indexOf(b.dataset.n), 1); renderGames(); });
-    const add = el.querySelector('[data-add]');
-    if (add) add.addEventListener('submit', e => {
-      e.preventDefault();
-      const input = add.querySelector('input'), n = input.value.trim(), side = e.submitter?.dataset.side || 'Blue';
-      if (!n || n === 'goalie') return;
-      if (u.blue.includes(n) || u.red.includes(n)) { st.className = 'status err'; st.textContent = `${n} is already on a team.`; return; }
-      (side === 'Blue' ? u.blue : u.red).push(n); renderGames();
-    });
+    if (u.blue) bindEditor(el, u, st, renderGames);
     on('[data-del]', async b => {
       if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
       try { await api('/api/games/delete', { date: g.date }); delete ui[g.date]; loadGames(); } catch (e) { fail(e); }
