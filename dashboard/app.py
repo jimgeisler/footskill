@@ -95,6 +95,11 @@ def matchday():
     return render_template('matchday.html')
 
 
+@app.route('/results')
+def results():
+    return render_template('results.html')
+
+
 # ---------------------------------------------------------------- api
 
 @app.route('/api/stats')
@@ -183,8 +188,12 @@ def api_save_game():
         return error(f'Result must be one of: {", ".join(RESULTS + [constants.pending])}.')
     with _lock:
         _refresh()
-        if datamanager.getGame(game_date):
-            return error(f'There is already a game saved for {game_date}.', 409)
+        existing = datamanager.getGame(game_date)
+        if existing:
+            # Match Day saves teams as soon as they're chosen, and choosing again replaces them until the game is played.
+            if not (body.get('replace') and existing['result'] == constants.pending and result == constants.pending):
+                return error(f'There is already a game saved for {game_date}.', 409)
+            datamanager.deleteGame(game_date)
         game = datamanager.createNewGame(game_date, blue, red, result)
         if not manual:
             # Keep the teams as picked, so changes made on the field can be seen later.

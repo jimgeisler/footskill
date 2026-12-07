@@ -136,7 +136,7 @@ textarea.copy { position: fixed; left: -9999px; top: 0; }
 <body>
 <div class="wrap">
   <header>
-    <div class="topnav"><div class="eyebrow" id="today"></div><a href="/">Almanac →</a></div>
+    <div class="topnav"><div class="eyebrow" id="today"></div><span style="display:flex;gap:16px"><a href="/results">Results →</a><a href="/">Almanac →</a></span></div>
     <h1>Match Day</h1>
   </header>
 
@@ -163,16 +163,9 @@ textarea.copy { position: fixed; left: -9999px; top: 0; }
   <section id="teams">
     <h2><span class="step">2</span>Pick teams</h2>
     <div class="row"><button class="primary" id="pick-btn">Pick teams</button><span class="status" id="pick-status"></span></div>
+    <div id="saved-note"></div>
     <div id="new-note"></div>
     <div class="options" id="options"></div>
-  </section>
-
-  <section id="results">
-    <h2><span class="step">3</span>Results</h2>
-    <p class="small muted">Saved games wait here as Pending until you enter the result. Ratings and the Almanac only count finished games.</p>
-    <div class="row"><button class="small" id="manual-btn">+ Add a game by hand</button></div>
-    <div class="game" id="manual" hidden></div>
-    <div class="games" id="games"></div>
   </section>
 </div>
 <textarea class="copy" id="copy-area" aria-hidden="true" tabindex="-1"></textarea>
@@ -181,7 +174,6 @@ textarea.copy { position: fixed; left: -9999px; top: 0; }
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = x => Math.round(x * 100) + '%';
-const RESULT_LABEL = { Blue: 'Blue won', Red: 'Red won', Balanced: 'Draw', 'Not Tracked': 'Not tracked', Pending: 'Pending', '': 'No result' };
 const STORE = 'footskill-matchday';
 
 let known = new Map();      // name -> games played
@@ -330,6 +322,34 @@ function sideList(names) {
   return names.map(n => n === 'goalie' ? '<li class="ghost">Goalie (ghost)</li>' : `<li>${esc(n)}${known.has(n) ? '' : '<span class="tag">new</span>'}</li>`).join('');
 }
 
+// Choosing an option saves it straight away as a Pending game. Choosing again, or changing the date, replaces it.
+let gameDate = nextDate;
+let savedDate = null;                 // date of the Pending game this page saved (or found already saved for nextDate)
+let saveMsg = { text: '', err: false };
+let saving = Promise.resolve();
+
+function setSave(text, err = false) {
+  saveMsg = { text, err };
+  const el = $('save-status');
+  if (el) { el.className = 'status' + (err ? ' err' : ''); el.textContent = text; }
+}
+
+function saveChosen() {
+  const o = options[chosen];
+  if (!o) return;
+  setSave('Saving…');
+  saving = saving.then(async () => {
+    try {
+      const r = await api('/api/games', { date: gameDate, blue: o.blue, red: o.red, replace: true });
+      // The date changed, so drop the game saved under the old one. The server only removes games still Pending.
+      if (savedDate && savedDate !== r.game.date) await api('/api/games/delete', { date: savedDate }).catch(() => {});
+      savedDate = r.game.date;
+      $('saved-note').innerHTML = '';
+      setSave(`Saved for ${r.game.date}. Enter the result on the Results page after the game.`);
+    } catch (e) { setSave(e.message, true); }
+  });
+}
+
 function renderOptions() {
   $('options').innerHTML = options.map((o, i) => `
     <div class="opt${chosen === i ? ' chosen' : ''}">
@@ -339,25 +359,24 @@ function renderOptions() {
         <div class="side blue"><h3><span>Blue</span><span class="num">${pct(o.blueWin)}</span></h3><ul>${sideList(o.blue)}</ul></div>
         <div class="side red"><h3><span>Red</span><span class="num">${pct(1 - o.blueWin)}</span></h3><ul>${sideList(o.red)}</ul></div>
       </div>
-      ${chosen === i ? sheetHTML(nextDate, o.blue, o.red) + saveForm(o) : `<div class="row"><button class="small" data-choose="${i}">Use these teams</button></div>`}
+      ${chosen === i ? sheetHTML(gameDate, o.blue, o.red) + chosenPanel() : `<div class="row"><button class="small" data-choose="${i}">Use these teams</button></div>`}
     </div>`).join('');
-  $('options').querySelectorAll('[data-choose]').forEach(b => b.addEventListener('click', () => { chosen = +b.dataset.choose; renderOptions(); }));
-  const form = $('save-form');
+  $('options').querySelectorAll('[data-choose]').forEach(b => b.addEventListener('click', () => { chosen = +b.dataset.choose; renderOptions(); saveChosen(); }));
   bindSheet($('options'));
-  if (form) {
-    form.addEventListener('submit', saveGame);
-    $('game-date').addEventListener('input', e => { const c = $('options').querySelector('[data-date]'); if (c) c.textContent = e.target.value; });
-    $('copy-btn').addEventListener('click', () => copyTeams(options[chosen]));
-    $('unchoose').addEventListener('click', () => { chosen = null; renderOptions(); });
-  }
+  if (chosen === null) return;
+  $('game-date').addEventListener('input', e => { gameDate = e.target.value.trim(); const c = $('options').querySelector('[data-date]'); if (c) c.textContent = gameDate; });
+  $('game-date').addEventListener('change', saveChosen);
+  $('copy-btn').addEventListener('click', () => copyTeams(options[chosen]));
+  $('unchoose').addEventListener('click', () => { chosen = null; setSave(''); renderOptions(); });
 }
 
-function saveForm() {
-  return `<form class="save" id="save-form" autocomplete="off">
-    <div class="field"><label for="game-date">Game date</label><input type="text" id="game-date" inputmode="numeric" value="${esc(nextDate)}"></div>
-    <div class="row"><button class="primary" type="submit">Save game</button><button type="button" class="small" id="copy-btn">Copy for Slack</button><button type="button" class="linkbtn" id="unchoose">Pick a different option</button></div>
-    <span class="status" id="save-status"></span>
-  </form>`;
+function chosenPanel() {
+  return `<div class="save">
+    <div class="field"><label for="game-date">Game date</label><input type="text" id="game-date" inputmode="numeric" value="${esc(gameDate)}"></div>
+    <span class="status${saveMsg.err ? ' err' : ''}" id="save-status">${esc(saveMsg.text)}</span>
+    <div class="row"><button type="button" class="small" id="copy-btn">Copy for Slack</button><a class="btn small" href="/results" style="text-decoration:none;display:inline-flex;align-items:center;min-height:36px;padding:8px 12px;font-size:14px">Enter result →</a></div>
+    <div class="row"><button type="button" class="linkbtn" id="unchoose">Pick a different option</button></div>
+  </div>`;
 }
 
 function teamsText(o) {
@@ -373,154 +392,14 @@ async function copyTeams(o) {
   catch (e) { status.textContent = text; }
 }
 
-async function saveGame(e) {
-  e.preventDefault();
-  const o = options[chosen], status = $('save-status');
-  status.className = 'status'; status.textContent = 'Saving…';
+// Say so if teams are already saved for this week's game, e.g. when the page is reopened after picking.
+async function checkSaved() {
   try {
-    const r = await api('/api/games', { date: $('game-date').value, blue: o.blue, red: o.red });
-    status.textContent = `Saved for ${r.game.date}. Enter the result below after the game.`;
-    e.target.querySelector('button[type=submit]').disabled = true;
-    loadGames();
-  } catch (err) { status.className = 'status err'; status.textContent = err.message; }
-}
-
-// ------------------------------------------------ results
-let games = [];
-const ui = {};   // per game date: { blue, red } while the lineup is being changed, plus which panels are open
-
-// What changed between the picked teams and the teams that actually played.
-function changesText(g, blue, red) {
-  if (!g.pickedBlue || !g.pickedRed) return '';
-  const picked = new Map(g.pickedBlue.map(n => [n, 'Blue']).concat(g.pickedRed.map(n => [n, 'Red'])));
-  const now = new Map(blue.map(n => [n, 'Blue']).concat(red.map(n => [n, 'Red'])));
-  const moved = [], out = [], added = [];
-  picked.forEach((side, n) => { if (!now.has(n)) out.push(n); else if (now.get(n) !== side) moved.push(`${n} to ${now.get(n)}`); });
-  now.forEach((side, n) => { if (!picked.has(n)) added.push(`${n} (${side})`); });
-  const parts = [];
-  if (moved.length) parts.push(`Switched: ${moved.join(', ')}`);
-  if (out.length) parts.push(`Out: ${out.join(', ')}`);
-  if (added.length) parts.push(`In: ${added.join(', ')}`);
-  return parts.map(esc).join('<br>');
-}
-
-function editorHTML(i, blue, red) {
-  const chip = (n, side) => `<span class="pchip"><button type="button" class="nm" data-move="${side}" data-n="${esc(n)}">${esc(n)}</button><button type="button" class="x" data-rm="${side}" data-n="${esc(n)}" aria-label="Take ${esc(n)} out">✕</button></span>`;
-  return `<div class="sides">
-      <div class="side blue"><h3><span>Blue</span><span class="num">${blue.length}</span></h3><div class="pchips">${blue.map(n => chip(n, 'Blue')).join('')}</div></div>
-      <div class="side red"><h3><span>Red</span><span class="num">${red.length}</span></h3><div class="pchips">${red.map(n => chip(n, 'Red')).join('')}</div></div>
-    </div>
-    <p class="small muted">Tap a name to switch sides. Tap ✕ to take them out.</p>
-    <form class="row" data-add autocomplete="off"><input type="text" id="lineup-add-${i}" list="known" placeholder="Add a player"><button type="submit" class="small" data-side="Blue">+ Blue</button><button type="submit" class="small" data-side="Red">+ Red</button></form>`;
-}
-
-// Wires up editorHTML: tap to switch sides, ✕ to take out, + Blue / + Red to add. u holds the blue and red lists.
-function bindEditor(el, u, st, rerender) {
-  const on = (sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
-  on('[data-move]', b => {
-    const n = b.dataset.n, from = b.dataset.move === 'Blue' ? u.blue : u.red, to = from === u.blue ? u.red : u.blue;
-    from.splice(from.indexOf(n), 1); to.push(n); rerender();
-  });
-  on('[data-rm]', b => { const list = b.dataset.rm === 'Blue' ? u.blue : u.red; list.splice(list.indexOf(b.dataset.n), 1); rerender(); });
-  const add = el.querySelector('[data-add]');
-  add.addEventListener('submit', e => {
-    e.preventDefault();
-    const n = add.querySelector('input').value.trim(), side = e.submitter?.dataset.side || 'Blue';
-    if (!n || n === 'goalie') return;
-    if (u.blue.includes(n) || u.red.includes(n)) { st.className = 'status err'; st.textContent = `${n} is already on a team.`; return; }
-    (side === 'Blue' ? u.blue : u.red).push(n); rerender();
-    el.querySelector('[data-add] input').focus();
-  });
-}
-
-// ------------------------------------------------ add a game by hand
-// For games whose teams weren't picked here, such as a missed week. Defaults to the Monday before today.
-const lastMonday = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7 || 7)); return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`; })();
-let manual = null;   // { date, blue, red } while the form is open
-
-function renderManual() {
-  const box = $('manual');
-  box.hidden = !manual; $('manual-btn').hidden = !!manual;
-  if (!manual) { box.innerHTML = ''; return; }
-  const newNames = manual.blue.concat(manual.red).filter(n => !known.has(n));
-  box.innerHTML = `
-    <div class="game-head"><b>Add a game by hand</b><button class="linkbtn" data-close>Cancel</button></div>
-    <div class="field"><label for="manual-date">Game date</label><input type="text" id="manual-date" inputmode="numeric" value="${esc(manual.date)}"></div>
-    ${editorHTML('manual', manual.blue, manual.red)}
-    ${newNames.length ? `<div class="notice"><div><b>New to Footskill:</b> ${newNames.map(esc).join(', ')}. Check the spelling if they've played before.</div></div>` : ''}
-    <p class="small">Tap the result to save the game.</p>
-    <div class="results">
-      <button class="rb-Blue" data-r="Blue">Blue won</button><button class="rb-Red" data-r="Red">Red won</button>
-      <button data-r="Balanced">Draw</button><button data-r="Not Tracked">Not tracked</button></div>
-    <div class="row"><button class="linkbtn" data-r="Pending">Save without a result (Pending)</button></div>
-    <span class="status" data-status></span>`;
-  const st = box.querySelector('[data-status]');
-  bindEditor(box, manual, st, renderManual);
-  $('manual-date').addEventListener('input', e => { manual.date = e.target.value; });
-  box.querySelector('[data-close]').addEventListener('click', () => { manual = null; renderManual(); });
-  box.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', async () => {
-    st.className = 'status'; st.textContent = 'Saving…';
-    try {
-      await api('/api/games', { date: manual.date, blue: manual.blue, red: manual.red, result: b.dataset.r, manual: true });
-      manual = null; renderManual(); loadGames();
-    } catch (e) { st.className = 'status err'; st.textContent = e.message; }
-  }));
-}
-$('manual-btn').addEventListener('click', () => { manual = { date: lastMonday, blue: [], red: [] }; renderManual(); });
-
-function gameHTML(g, i) {
-  const u = ui[g.date] || (ui[g.date] = {});
-  const pending = g.result === 'Pending';
-  const blue = u.blue || g.blue, red = u.red || g.red;
-  const cls = ['Blue', 'Red', 'Balanced', 'Pending'].includes(g.result) ? g.result : 'other';
-  const changes = changesText(g, blue, red);
-  const showResults = pending || u.open;
-  return `<div class="game" data-i="${i}">
-    <div class="game-head"><b>${esc(g.date)}</b><span class="pill ${cls}">${esc(RESULT_LABEL[g.result] ?? g.result)}</span></div>
-    ${u.blue ? editorHTML(i, blue, red) : `<div class="lineup"><div><span class="k Blue"></span>${blue.map(esc).join(', ')}</div><div><span class="k Red"></span>${red.map(esc).join(', ')}</div></div>`}
-    ${changes ? `<div class="changes"><b>${u.blue ? 'Changes from the picked teams' : 'Teams changed on the field'}</b><br>${changes}</div>` : ''}
-    <div class="row links">
-      ${showResults && !u.blue ? '<button class="linkbtn" data-edit>Change teams</button>' : ''}
-      ${u.blue ? '<button class="linkbtn" data-cancel>Cancel team changes</button>' : ''}
-      ${!pending ? `<button class="linkbtn" data-open>${u.open ? 'Keep result' : 'Change result or teams'}</button>` : ''}
-    </div>
-    ${showResults ? `${u.blue ? '<p class="small">Tap the result to save it along with these teams.</p>' : ''}<div class="results">
-        <button class="rb-Blue" data-r="Blue">Blue won</button><button class="rb-Red" data-r="Red">Red won</button>
-        <button data-r="Balanced">Draw</button><button data-r="Not Tracked">Not tracked</button></div>` : ''}
-    ${pending ? `<div class="row" style="justify-content:space-between"><button class="linkbtn" data-sheet>${u.sheet ? 'Hide' : 'Show'} team sheet</button><button class="linkbtn" data-del>Remove this game</button></div>
-      <div data-sheet-box${u.sheet ? '' : ' hidden'}>${sheetHTML(g.date, blue, red)}</div>` : ''}
-    <span class="status" data-status></span>
-  </div>`;
-}
-
-function renderGames() {
-  $('games').innerHTML = games.map(gameHTML).join('') || '<p class="muted">No games yet.</p>';
-  bindSheet($('games'));
-  $('games').querySelectorAll('.game').forEach(el => {
-    const g = games[+el.dataset.i], u = ui[g.date], st = el.querySelector('[data-status]');
-    const on = (sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', e => fn(b, e)));
-    const fail = e => { st.className = 'status err'; st.textContent = e.message; };
-
-    on('[data-r]', async b => {
-      const body = { date: g.date, result: b.dataset.r };
-      if (u.blue) { body.blue = u.blue; body.red = u.red; }
-      try { await api('/api/games/result', body); delete ui[g.date]; loadGames(); } catch (e) { fail(e); }
-    });
-    on('[data-edit]', () => { u.blue = g.blue.slice(); u.red = g.red.slice(); renderGames(); });
-    on('[data-cancel]', () => { delete u.blue; delete u.red; renderGames(); });
-    on('[data-open]', () => { u.open = !u.open; if (!u.open) { delete u.blue; delete u.red; } renderGames(); });
-    on('[data-sheet]', () => { u.sheet = !u.sheet; renderGames(); });
-    if (u.blue) bindEditor(el, u, st, renderGames);
-    on('[data-del]', async b => {
-      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
-      try { await api('/api/games/delete', { date: g.date }); delete ui[g.date]; loadGames(); } catch (e) { fail(e); }
-    });
-  });
-}
-
-async function loadGames() {
-  try { games = (await api('/api/games?limit=6')).games; renderGames(); }
-  catch (e) { $('games').innerHTML = `<p class="status err">${esc(e.message)}</p>`; }
+    const g = (await api('/api/games?limit=3')).games.find(g => g.date === nextDate && g.result === 'Pending');
+    if (!g) return;
+    savedDate = g.date;
+    $('saved-note').innerHTML = `<div class="notice"><div><b>Teams for ${esc(g.date)} are already saved.</b> Blue: ${g.blue.map(esc).join(', ')}. Red: ${g.red.map(esc).join(', ')}. Choosing new teams replaces them.</div><div><a href="/results" style="color:inherit;font-weight:600">Enter the result →</a></div></div>`;
+  } catch (e) {}
 }
 
 // ------------------------------------------------ boot
@@ -532,7 +411,7 @@ async function loadGames() {
   } catch (e) {}
   const had = restore();
   renderRoster();
-  loadGames();
+  checkSaved();
   if (!had) loadSlack(); else $('slack-status').textContent = 'Your list from earlier today. Reload to start over from Slack.';
 })();
 </script>
