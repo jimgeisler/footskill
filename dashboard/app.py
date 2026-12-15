@@ -22,7 +22,7 @@ from playersmanager import PlayersManager  # noqa: E402
 
 DATA_FILES = [os.path.join(ROOT, 'team-rankings-db', f) for f in ('db.json', 'player-starting-ratings.json')]
 RESULTS = [constants.blue, constants.red, constants.balanced, constants.notTracked]
-TEAM_OPTIONS = 5
+TEAM_OPTIONS = 10
 
 app = Flask(__name__)
 # TinyDB isn't thread-safe, and ratings are rebuilt from the files, so every data access goes through this lock.
