@@ -136,7 +136,8 @@ def api_slack_attendees():
 
 @app.route('/api/teams', methods=['POST'])
 def api_teams():
-    names = [n.strip() for n in (request.get_json(silent=True) or {}).get('players', []) if n and n.strip()]
+    body = request.get_json(silent=True) or {}
+    names = [n.strip() for n in body.get('players', []) if n and n.strip()]
     names = list(dict.fromkeys(n for n in names if n != 'goalie'))  # the goalie is added automatically
     if len(names) < 4:
         return error('Add at least 4 players to pick teams.')
@@ -144,10 +145,18 @@ def api_teams():
         return error('Team picking tries every split, so it tops out at 20 players.')
     if any(',' in n for n in names):
         return error('Player names can\'t contain commas.')
+    # Players pinned to a side; the rest are split by the algorithm.
+    pin_blue = {n.strip() for n in body.get('pinBlue', []) if n and n.strip() in names}
+    pin_red = {n.strip() for n in body.get('pinRed', []) if n and n.strip() in names}
+    if pin_blue & pin_red:
+        return error('A player is pinned to both teams.')
+    side_size = (len(names) + 1) // 2  # the goalie evens out an odd number
+    if len(pin_blue) > side_size or len(pin_red) > side_size:
+        return error(f'Each team has {side_size} players, so pin at most {side_size} to one side.')
     with _lock:
         _refresh()
         known = {p['name'] for p in output.playersManager.tempAllPlayers}
-        options = output.generateTeamsWithPlayers(', '.join(names))[:TEAM_OPTIONS]
+        options = output.generateTeamsWithPlayers(', '.join(names), pinned_blue=pin_blue, pinned_red=pin_red)[:TEAM_OPTIONS]
     return jsonify({
         'newPlayers': [n for n in names if n not in known],
         'options': [{

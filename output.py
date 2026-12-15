@@ -388,9 +388,12 @@ def printFairestTeamsWithGoalies(player_names, clone_pairs=None, interactive=Fal
 				break
 			print()
 
-def generateTeamsWithPlayers(player_names, clone_pairs=None):
+def generateTeamsWithPlayers(player_names, clone_pairs=None, pinned_blue=None, pinned_red=None):
+	"""All splits of the players, fairest first. pinned_blue / pinned_red are names that must be on that side."""
 	if clone_pairs is None:
 		clone_pairs = {}
+	pinned_blue = set(pinned_blue or [])
+	pinned_red = set(pinned_red or [])
 
 	names = player_names.split(', ')
 	if (len(names) % 2) != 0:
@@ -443,6 +446,17 @@ def generateTeamsWithPlayers(player_names, clone_pairs=None):
 
 		first_team = [players[i] for i in first_team_idx]
 		second_team = [players[i] for i in second_team_idx]
+
+		if pinned_blue or pinned_red:
+			# Mirror matchups were skipped above, so try this split both ways round.
+			first_names = {p['name'] for p in first_team}
+			second_names = {p['name'] for p in second_team}
+			if pinned_blue <= first_names and pinned_red <= second_names:
+				pass
+			elif pinned_blue <= second_names and pinned_red <= first_names:
+				first_team, second_team = second_team, first_team
+			else:
+				continue
 
 		blue_win = win_probability(first_team, second_team)
 		fairness = 1.0 - abs(blue_win - 0.5) * 2  # 1.0 = perfectly fair, 0.0 = total mismatch

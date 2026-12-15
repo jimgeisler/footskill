@@ -68,14 +68,14 @@ A Flask app served by gunicorn in Docker, used from a phone as a home-screen web
 - `/` - **Footskill Almanac**, a stats dashboard. It shows headline numbers, games per quarter, last-20-games attendance grid, current form (last 12 results vs career points per game), most improved (win % this year vs last), regulars' win % by year, attendance streaks, newcomers this year, biggest upsets (lowest pre-game TrueSkill odds, goalie included), and a ghost-goalie section.
 - `/matchday` - **Match Day**, the web replacement for `slack-teams`. It only picks teams:
   1. Loads this week's Slack sign-ups. You can mark bailed players out, fill in guest names and add players.
-  2. Shows the top 10 team splits (`output.generateTeamsWithPlayers`).
+  2. Shows the top 10 team splits (`output.generateTeamsWithPlayers`). You can first pin players to Blue or Red (tap a name under "Pin players to a team": once for Blue, twice for Red, again to unpin); only splits that keep them there are shown. Pins are remembered with the day's roster.
   3. Tapping "Use these teams" saves that split straight away as a `Pending` game (there's no separate Save step, so posting a screenshot can't lose the game). Choosing another option, or changing the date, replaces it while it's still Pending. A Numbers-style team sheet splits the field price among everyone but the goalie; the price is remembered per phone in localStorage and defaults to $193.50. If teams are already saved for this week, a notice says so.
 - `/results` - **Results**, used any time before the next Match Day. Pending games come first. You record the result, and can edit the lineup first if teams changed on the field; the teams as originally picked stay in `picked_blue` / `picked_red`. Finished games can have their result or teams corrected. **Add a game by hand** enters teams that weren't picked on Match Day, such as a missed week: the date defaults to the Monday before today, you place players on Blue/Red and tap the result (or save as Pending). These games have no `picked_*` fields.
 
 Live at `http://deep-thought:8092` over Tailscale (container `footskill`, code in `~/footskill` on the server, host port 8092).
 
 **Files**
-- `dashboard/app.py` - routes and JSON API: `/api/stats`, `/api/players`, `/api/slack/attendees`, `POST /api/teams`, `GET/POST /api/games` (POST takes optional `result`, `manual: true` to skip storing `picked_*`, and `replace: true` to overwrite a game that is still Pending), `POST /api/games/result` (optional `blue`/`red` to change the lineup), `POST /api/games/delete` (pending games only).
+- `dashboard/app.py` - routes and JSON API: `/api/stats`, `/api/players`, `/api/slack/attendees`, `POST /api/teams` (optional `pinBlue` / `pinRed` name lists), `GET/POST /api/games` (POST takes optional `result`, `manual: true` to skip storing `picked_*`, and `replace: true` to overwrite a game that is still Pending), `POST /api/games/result` (optional `blue`/`red` to change the lineup), `POST /api/games/delete` (pending games only).
 - `dashboard/stats.py` - `compute_stats()` for the Almanac. It replays games with `PlayersManager` to get pre-game odds and the goalie's rating history.
 - `dashboard/templates/almanac.html`, `matchday.html`, `results.html` - single-file pages (inline CSS/JS, Google Fonts). The Almanac gets its stats JSON injected as `{{ data }}`.
 - `dashboard/static/` - home-screen icons (a mowed pitch with a ball on the centre spot) and the favicon. The manifest is served by `app.py`.
@@ -134,7 +134,7 @@ For phone-width screenshots, headless Chrome won't lay out narrower than 500px. 
 - `getCurrentStreak()` - Calculate current win/loss/draw streak for a player (e.g., "W3", "L2")
 - `getRatingTrend()` - Calculate rating trend over the last 10 games (e.g., "↑15.2", "↓3.5")
 - `getAttendanceStatsByYear()` / `printAttendanceStatsByYear()` - Attendance stats per year including games played, longest streak, fake goalie games, and new player detection
-- `generateTeamsWithPlayers()` - Core team generation logic returning best and second-best team splits
+- `generateTeamsWithPlayers()` - Core team generation logic: every split of the players, fairest first. Optional `pinned_blue` / `pinned_red` name sets keep only the splits with those players on that side
 
 **slackbot.py** - Finds this week's sign-up post in #general and maps Slack users to player names via `slack_player_map.json`
 

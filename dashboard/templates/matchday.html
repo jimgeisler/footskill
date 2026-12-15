@@ -130,6 +130,11 @@ input[type=text] { font: 16px var(--font-body); padding: 10px 12px; min-height: 
 .pchip .nm { padding: 6px 4px 6px 12px; }
 .pchip .x { padding: 6px 10px 6px 6px; color: var(--ink-3); font: 500 12px var(--font-mono); }
 .linkbtn { background: none; border: 0; padding: 4px 0; min-height: 0; color: var(--ink-3); font-weight: 500; font-size: 13px; text-decoration: underline; }
+.pins { display: flex; flex-wrap: wrap; gap: 6px; }
+.pins .chip { min-height: 36px; padding: 6px 11px; font-size: 14px; }
+.pins .chip.pin-Blue { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+.pins .chip.pin-Red { border-color: var(--red); color: var(--red); font-weight: 600; }
+.side li .pinned { margin-left: 4px; font-size: 12px; }
 textarea.copy { position: fixed; left: -9999px; top: 0; }
 </style>
 </head>
@@ -162,6 +167,10 @@ textarea.copy { position: fixed; left: -9999px; top: 0; }
 
   <section id="teams">
     <h2><span class="step">2</span>Pick teams</h2>
+    <div class="field">
+      <div class="row" style="justify-content:space-between"><span class="small"><b>Pin players to a team</b> <span class="muted">(optional) · tap once for Blue, twice for Red</span></span><button type="button" class="linkbtn" id="unpin-btn" hidden>Clear pins</button></div>
+      <div class="pins" id="pins"></div>
+    </div>
     <div class="row"><button class="primary" id="pick-btn">Pick teams</button><span class="status" id="pick-status"></span></div>
     <div id="saved-note"></div>
     <div id="new-note"></div>
@@ -227,7 +236,22 @@ function renderRoster() {
     clearTeams(); renderRoster(); save();
   }));
   $('pick-btn').disabled = inCount < 4;
+  renderPins();
 }
+
+// Pinned players (p.pin = 'Blue' or 'Red') stay on that side; the algorithm splits everyone else.
+function renderPins() {
+  const playing = roster.map((p, i) => [p, i]).filter(([p]) => !p.out);
+  $('pins').innerHTML = playing.map(([p, i]) => `<button type="button" class="chip${p.pin ? ' pin-' + p.pin : ''}" data-pin="${i}" aria-label="${esc(p.name)}: ${p.pin ? 'pinned to ' + p.pin : 'not pinned'}">${p.pin ? '📌 ' : ''}${esc(p.name)}${p.pin ? ` · ${p.pin}` : ''}</button>`).join('') || '<span class="muted small">Players who are in show up here.</span>';
+  $('unpin-btn').hidden = !playing.some(([p]) => p.pin);
+  $('pins').querySelectorAll('[data-pin]').forEach(b => b.addEventListener('click', () => {
+    const p = roster[+b.dataset.pin];
+    p.pin = { undefined: 'Blue', Blue: 'Red', Red: undefined }[p.pin];
+    if (!p.pin) delete p.pin;
+    clearTeams(); renderPins(); save();
+  }));
+}
+$('unpin-btn').addEventListener('click', () => { roster.forEach(p => delete p.pin); clearTeams(); renderPins(); save(); });
 
 $('add-form').addEventListener('submit', e => { e.preventDefault(); addName($('add-name').value); $('add-name').value = ''; });
 
@@ -306,12 +330,14 @@ function bindSheet(root) {
 function clearTeams() { options = []; chosen = null; $('options').innerHTML = ''; $('new-note').innerHTML = ''; $('pick-status').textContent = ''; }
 
 $('pick-btn').addEventListener('click', async () => {
-  const players = roster.filter(p => !p.out).map(p => p.name);
+  const playing = roster.filter(p => !p.out), players = playing.map(p => p.name);
+  const pinBlue = playing.filter(p => p.pin === 'Blue').map(p => p.name), pinRed = playing.filter(p => p.pin === 'Red').map(p => p.name);
   $('pick-btn').disabled = true; $('pick-status').className = 'status'; $('pick-status').textContent = `Trying every split of ${players.length} players…`;
   try {
-    const r = await api('/api/teams', { players });
+    const r = await api('/api/teams', { players, pinBlue, pinRed });
     options = r.options; chosen = null;
-    $('pick-status').textContent = `Top ${options.length}, fairest first.`;
+    const pinned = pinBlue.length + pinRed.length;
+    $('pick-status').textContent = options.length ? `Top ${options.length}, fairest first${pinned ? `, with ${pinned} pinned` : ''}.` : 'No split fits those pins.';
     $('new-note').innerHTML = r.newPlayers.length ? `<div class="notice"><div><b>New to Footskill:</b> ${r.newPlayers.map(esc).join(', ')}. They start at the default rating. Check the spelling if they've played before.</div></div>` : '';
     renderOptions();
   } catch (e) { $('pick-status').className = 'status err'; $('pick-status').textContent = e.message; }
@@ -319,7 +345,8 @@ $('pick-btn').addEventListener('click', async () => {
 });
 
 function sideList(names) {
-  return names.map(n => n === 'goalie' ? '<li class="ghost">Goalie (ghost)</li>' : `<li>${esc(n)}${known.has(n) ? '' : '<span class="tag">new</span>'}</li>`).join('');
+  const pinned = new Set(roster.filter(p => p.pin && !p.out).map(p => p.name));
+  return names.map(n => n === 'goalie' ? '<li class="ghost">Goalie (ghost)</li>' : `<li>${esc(n)}${pinned.has(n) ? '<span class="pinned" title="Pinned">📌</span>' : ''}${known.has(n) ? '' : '<span class="tag">new</span>'}</li>`).join('');
 }
 
 // Choosing an option saves it straight away as a Pending game. Choosing again, or changing the date, replaces it.
